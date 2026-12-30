@@ -55,7 +55,7 @@
   "devDependencies": {
     "@milkdown/crepe": "^7.22.1",
     "@xterm/addon-webgl": "^0.19.0",
-    "electron": "43.7.3",
+    "electron": "43.10.1",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.2",
     "js-yaml": "4.3.2",
