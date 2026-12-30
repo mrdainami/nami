@@ -9,7 +9,9 @@ const profile = path.join(root, 'profile'), cwd = path.join(root, 'project');
 fs.mkdirSync(profile); fs.mkdirSync(cwd);
 const shots = process.env.NAMI_RECOVERY_SHOTS;
 const native = process.argv.includes('--missing-native');
-const panel = { kind: 'harness', title: 'Terminal', cwd, program: process.env.npm_node_execpath || 'node',
+const sessionDir = path.join(cwd, 'session');
+fs.mkdirSync(sessionDir);
+const panel = { kind: 'harness', title: 'Terminal', cwd: sessionDir, program: process.env.npm_node_execpath || 'node',
   args: ['-e', 'process.stdin.resume()'] };
 fs.writeFileSync(path.join(profile, 'state.json'), JSON.stringify({
   currentFolder: cwd, windows: [{ folder: cwd }], panelsByFolder: { [cwd]: [panel] },
@@ -78,6 +80,12 @@ app.whenReady().then(async () => {
     await until(() => copied);
     assert.equal(copied, ['Nami ' + app.getVersion(), process.platform, process.arch, native ? 'native' : 'spawn'].join(' · '));
     if (!native) {
+      // A disconnected disk between attempts must never redirect an agent to home.
+      fs.rmdirSync(sessionDir);
+      await run('document.querySelector(".launch-retry").click()');
+      await until(() => run('["live", "failed"].includes(document.querySelector(".t-status .lbl")?.textContent)'));
+      assert.equal(attempts, 1, 'no process should start outside the requested folder');
+      fs.mkdirSync(sessionDir);
       win.focus(); wc.focus();
       await run('document.querySelector(".launch-retry").focus()');
       await until(() => run('document.activeElement.matches(".launch-retry")'));

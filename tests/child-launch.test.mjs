@@ -450,3 +450,10 @@ test('a second create cannot overwrite an existing process', async () => {
   assert.equal(result.reason, 'duplicate');
   assert.equal(captured, undefined);
 });
+test('a missing project never redirects shell, agent or installer commands to home', async () => {
+  for (const request of [{ kind: 'shell' }, { kind: 'claude' }, { kind: 'run', oneShot: true, command: 'install' }]) {
+    const { result, captured } = await spawnBoundary(request, settings, { fs: { existsSync: () => false } });
+    assert.equal(captured, undefined);
+    assert.deepEqual({ ...result }, { ok: false, reason: 'spawn' });
+  }
+});

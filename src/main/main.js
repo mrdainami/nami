@@ -1530,6 +1530,9 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
   } finally {
     sessionOwners.delete(id);
   }
+  // A retry or restored agent must never run in the wrong project if its disk disappeared.
+  if (cwd && !fs.existsSync(cwd)) return { ok: false, reason: 'spawn' };
+  cwd ||= os.homedir();
   // PowerShell 7 when the PC has it, looked for on the PATH the pane is about
   // to be given. Only Windows looks: a Mac pane is the user's own shell.
   const onWindows = process.platform === 'win32';
@@ -1670,7 +1673,7 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
   try {
     p = pty.spawn(file, spawnArgs, {
       name: 'xterm-256color', cols: cols || 100, rows: rows || 30,
-      cwd: (cwd && fs.existsSync(cwd)) ? cwd : os.homedir(),
+      cwd,
       env: initialPromptEnv(sessionEnv(envPath, launch, policy), seedAgent, seed),
     });
   } catch (_) { return { ok: false, reason: 'spawn' }; }
@@ -1689,7 +1692,7 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
   // saves it as the id the next launch resumes. Stopped at teardown below.
   const stopDiscovery = discoverAgent ? startDiscovery({
     id, agent: discoverAgent,
-    cwd: (cwd && fs.existsSync(cwd)) ? cwd : os.homedir(), // the pty's own cwd rule
+    cwd,
     sinceMs: Date.now(),
     onFound: (found) => { sendWc(wc, 'term:session-id', { id, sid: found }); watchTitle(id, wc, null, { agent: discoverAgent, sid: found, cwd }); },
   }) : null;
