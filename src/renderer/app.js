@@ -2809,6 +2809,7 @@ function refreshTileHead(p) {
   t.statusDot.style.background = m.color;
   t.root.classList.toggle('attention', !!p.attention);
   t.root.classList.toggle('exited', !!p.exited);
+  if (t.term) q('.t-mic', t.head).disabled = !canReceive(p);
   if (t.refreshImages) t.refreshImages();
 }
 
@@ -2920,7 +2921,7 @@ function mountTerminal(p, rec) {
     if (p.sceneStatic) return; // a fixture tile draws, it never runs
     startProcess(p, term.cols, term.rows);
   });
-  term.onData((d) => { clearAttention(p); if (p.autoName) feedSessionName(p, d); api.termWrite({ id: p.id, data: d }); });
+  term.onData((d) => { if (!canReceive(p)) return; clearAttention(p); if (p.autoName) feedSessionName(p, d); api.termWrite({ id: p.id, data: d }); });
   // Clock B, and the only place it is wound. This used to call api.termResize
   // straight through, which is what made the canvas and the agent one job.
   term.onResize(() => notifyPty(p, rec));
@@ -3534,6 +3535,40 @@ function oscLinkHandler(p) {
 }
 function refreshLaunch(p) {
   refreshTileHead(p); refreshRail(); renderHeader(); browsers.decorate();
+  const tile = tileEls.get(p.id);
+  if (!tile?.term) return;
+  const reason = p.startError;
+  q('.launch-error', tile.body)?.remove();
+  tile.term.element.inert = !!reason;
+  if (!reason) return;
+
+  const mac = api.platform === 'darwin';
+  const build = mac ? (api.arch === 'arm64' ? 'Apple silicon' : 'Intel Mac') : 'Windows ' + api.arch;
+  let help = 'Close this tile before opening another session.';
+  if (reason === 'native') help = `The terminal component is unavailable. Install the latest Nami build for ${build}, then reopen Nami.`;
+  if (reason === 'spawn') help = 'Check that the folder and program are available, then try again.';
+  if (reason === 'command') help = 'Rename the agent without special characters, then open a new session.';
+  const error = document.createElement('div');
+  error.className = 'launch-error';
+  error.innerHTML = `<div role="alert"><strong>Terminal couldn’t start</strong>
+    <p>${esc(help)}</p></div><div class="launch-actions">
+    ${reason === 'spawn' ? '<button class="btn btn--go launch-retry">Retry</button>' : ''}
+    <button class="btn launch-copy">Copy diagnostics</button></div>`;
+  tile.body.appendChild(error);
+  q('.launch-copy', error).onclick = async () => {
+    try {
+      const copied = await api.copyText(['Nami ' + S.version, api.platform, api.arch, reason].join(' · '));
+      toast(copied ? 'Diagnostics copied.' : 'Could not copy diagnostics.');
+    } catch (_) { toast('Could not copy diagnostics.'); }
+  };
+  const retry = q('.launch-retry', error);
+  if (retry) retry.onclick = async () => {
+    if (p.status !== 'failed') return;
+    if ((p.oneShot || p.watchDone || p.purpose === 'installer') && !confirm('Run this installation command again?')) return;
+    p.started = false;
+    await startProcess(p, tile.term.cols, tile.term.rows);
+    if (S.activeId === p.id && p.status === 'live') tile.term.focus();
+  };
 }
 async function startProcess(p, cols, rows) {
   if (p.started || !S.panels.includes(p)) return;

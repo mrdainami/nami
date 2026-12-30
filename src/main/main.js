@@ -1438,7 +1438,7 @@ ipcMain.handle('clipboard:save-image', (_e, dataUrl) => {
     return { ok: true, path: file, thumbnail: img.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)), quality: 'good' }).toDataURL() };
   } catch (_) { return { ok: false, error: 'Could not save the pasted image.' }; }
 });
-ipcMain.handle('clipboard:write', (_e, text) => { try { clipboard.writeText(String(text || '')); } catch (_) {} return true; });
+ipcMain.handle('clipboard:write', (_e, text) => { try { clipboard.writeText(String(text || '')); return true; } catch (_) { return false; } });
 ipcMain.handle('clipboard:read', () => { try { return clipboard.readText(); } catch (_) { return ''; } });
 
 // ---- IPC: dictation → text -------------------------------------------------
