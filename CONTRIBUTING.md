@@ -181,3 +181,10 @@ installed app must still be the old one, still working. If a corrupt download
 ever installs, nothing else about the updater matters.
 
 Put `package.json` back when you are done, and delete `/Applications/Nami-test.app`.
+
+## Runtime checks
+
+`npm test` includes syntax checks for the complete main, preload and renderer
+entry points. The Node tests run without a desktop. Electron fixtures under
+`tests/` need a graphical session and run separately. Some CJS files are
+helpers or workers, so running every CJS file as an independent test is unsafe.
