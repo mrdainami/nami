@@ -44,6 +44,7 @@ app.whenReady().then(async () => {
     }
     console.log('PASS: actual window and native browser composition, dimensions and edge alignment at 100%/150% zoom.');
     win.destroy(); win = null; child.webContents.close(); child = null;
+    if (process.argv.includes('--images-only')) return;
     const wav = path.join(tmp, 'speech.wav');
     execFileSync('/usr/bin/say', ['-v', 'Samantha', '--file-format=WAVE', '--data-format=LEF32@16000', '-o', wav, 'The quick brown fox jumps over the lazy dog.'], { timeout: 15000 });
     const bytes = fs.readFileSync(wav);

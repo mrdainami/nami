@@ -186,6 +186,14 @@ jobs:
       - name: Check what is inside the app
         run: node scripts/check-bundle.mjs
 
+      - name: Exercise the packaged terminal, editor and native images
+        shell: pwsh
+        run: |
+          $bundles = @(Get-ChildItem -Path 'release/win*-unpacked/resources/app.asar')
+          if ($bundles.Count -ne 1) { throw 'Expected exactly one packaged app' }
+          $env:NAMI_TEST_APP_ROOT = $bundles[0].FullName
+          npm run test:runtime
+
       # The installers, and beside them what an update needs: this machine's
       # latest.yml and the block map a later version downloads a difference from.
       - name: Keep what was built

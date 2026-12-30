@@ -79,6 +79,7 @@ jobs:
           check_app() {
             export NAMI_TEST_APP_ROOT="$1/Contents/Resources/app.asar"
             node scripts/check-bundle.mjs
+            npm run test:runtime
             if [ "$SIGNED" = true ]; then
               codesign --verify --deep --strict "$1"
               spctl -a -vvv -t exec "$1"

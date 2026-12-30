@@ -41,3 +41,12 @@ test('one draft follows the verified Mac feed and both signed builds', () => {
   assert.ok(run.indexOf('check-update-metadata.mjs') < run.indexOf('gh release create'));
   assert.match(run, /--draft/);
 });
+
+test('both platforms exercise packaged Electron after building', () => {
+  for (const platform of ['mac', 'windows']) {
+    const steps = read('.github/workflows/' + platform + '.yml').jobs.build.steps;
+    const runtime = steps.find(s => s.run?.includes('npm run test:runtime'));
+    assert.match(runtime?.run || '', /NAMI_TEST_APP_ROOT/);
+    assert.ok(steps.indexOf(runtime) > steps.findIndex(s => s.run?.includes('npm run dist')));
+  }
+});
