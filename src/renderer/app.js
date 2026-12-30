@@ -3543,7 +3543,7 @@ function refreshLaunch(p) {
   if (!reason) return;
 
   const mac = api.platform === 'darwin';
-  const build = mac ? (api.arch === 'arm64' ? 'Apple silicon' : 'Intel Mac') : 'Windows ' + api.arch;
+  const build = mac ? (api.arch === 'arm64' ? 'Apple silicon' : 'Intel ' + W.os) : 'Windows ' + api.arch;
   let help = 'Close this tile before opening another session.';
   if (reason === 'native') help = `The terminal component is unavailable. Install the latest Nami build for ${build}, then reopen Nami.`;
   if (reason === 'spawn') help = 'Check that the folder and program are available, then try again.';
