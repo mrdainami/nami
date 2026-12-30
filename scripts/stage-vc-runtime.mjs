@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { readPe, archProblem } from './pe-info.mjs';
 
 // What onnxruntime asks for, read out of its import table rather than assumed
-// (onnxruntime-node 1.21, both DLLs in bin/napi-v3/win32/<arch>):
+// (onnxruntime-node 1.22, binding and runtime in bin/napi-v6/win32/<arch>):
 //   x64    MSVCP140, MSVCP140_1, VCRUNTIME140, VCRUNTIME140_1
 //   arm64  MSVCP140, MSVCP140_1, VCRUNTIME140
 // vcruntime140_1 is not in the arm64 list because arm64 code never asks for it:

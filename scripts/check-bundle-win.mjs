@@ -33,7 +33,7 @@ const MUST_BE_BESIDE = /^(vcruntime|msvcp|concrt|vccorlib|vcomp|onnxruntime|libv
 // Native packages are named os-arch. Anything for another OS, or for the other
 // Windows arch, is weight at best and at worst the copy that gets loaded.
 const SLICE = /(?:^|[\\/])node_modules[\\/](?:@[^\\/]+[\\/])?(?:[^\\/]*-)?(darwin|linux|linuxmusl|freebsd|android|win32)-(x64|arm64|arm|ia32|universal|riscv64|ppc64|s390x)[^\\/]*(?=[\\/]|$)/;
-const ORT_SLICE = /onnxruntime-node[\\/]bin[\\/]napi-v3[\\/](darwin|linux|win32)[\\/]([^\\/]+)/;
+const ORT_SLICE = /onnxruntime-node[\\/]bin[\\/]napi-v6[\\/](darwin|linux|win32)[\\/]([^\\/]+)/;
 
 function foreignSlice(entry, arch) {
   const pkg = SLICE.exec(entry);
@@ -82,7 +82,7 @@ export function checkWinBundle({ dir, arch, exe = 'Nami.exe', asarEntries = [] }
 
   // Voice. The binding, the runtime it wraps, and Microsoft's C++ runtime that
   // the runtime in turn needs, all in one folder.
-  const ort = path.join(modules, 'onnxruntime-node', 'bin', 'napi-v3', 'win32', arch);
+  const ort = path.join(modules, 'onnxruntime-node', 'bin', 'napi-v6', 'win32', arch);
   const voice = [
     need(path.join(ort, 'onnxruntime_binding.node'), 'voice cannot load'),
     need(path.join(ort, 'onnxruntime.dll'), 'voice cannot load'),

@@ -13,7 +13,7 @@ function fixture(arch, options = {}) {
     ...['pty.node', 'spawn-helper'].map(f => pty + '/prebuilds/darwin-' + cpu + '/' + f),
     sharp + '/lib/sharp-darwin-' + cpu + '-0.35.4.node',
     vips + '/lib/libvips-cpp.8.18.6.dylib',
-    ...['onnxruntime_binding.node', 'libonnxruntime.1.21.0.dylib'].map(f => 'onnxruntime-node/bin/napi-v3/darwin/' + arch + '/' + f),
+    ...['onnxruntime_binding.node', 'libonnxruntime.1.22.0.dylib'].map(f => 'onnxruntime-node/bin/napi-v6/darwin/' + arch + '/' + f),
   ].filter(p => !options.omit || !p.includes(options.omit));
   checkMacBundle({
     file: path.resolve('Nami.app/Contents/Resources/app.asar'), arch,

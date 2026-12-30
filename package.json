@@ -47,7 +47,7 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "electron-updater": "^6.8.9",
-    "onnxruntime-node": "1.21.0",
+    "onnxruntime-node": "1.22.0",
     "sharp": "0.35.6",
     "ws": "8.23.4",
     "yauzl": "3.4.0"
@@ -62,14 +62,16 @@
     "marked": "18.0.11"
   },
   "//deps": "transformers and onnxruntime-node are pinned exactly on purpose: a v3→v4 transformers bump swaps the tokenizer and the wasm-vendoring story, and onnxruntime-node's prebuilt-binary layout moves between napi generations. Re-pin deliberately, never by caret drift. Packaging lives in electron-builder.yml.",
-  "//overrides": "The updater and builder constrain semver to an older minor. Use the patched 7.x already shared by Electron and Sharp. The Markdown math adapter only uses renderToString and shares Crepe’s copy of KaTeX.",
+  "//overrides": "Keep node-gyp 13 with tar 8 for streaming extraction. The voice installer uses adm-zip. Both builder matchers use minimatch 11. Share patched semver 7 and the editor’s KaTeX.",
   "overrides": {
+    "adm-zip": "0.7.2",
     "app-builder-lib": { "tar@7": "8.2.3" },
     "@electron/rebuild": { "node-gyp": "13.2.0" },
     "minimatch@>=9 <11": "11.0.31",
     "semver@~7.7.3": "7.8.6",
     "micromark-extension-math": { "katex": "0.18.4" },
     "@huggingface/transformers": {
+      "onnxruntime-node": "$onnxruntime-node",
       "sharp": "$sharp"
     }
   }

@@ -26,7 +26,7 @@ for (const platform of ['darwin', 'win32']) for (const arch of ['x64', 'arm64'])
     assert.ok(includes('node_modules/@huggingface/transformers/dist/transformers.node.mjs'));
     assert.ok(!includes('node_modules/onnxruntime-web/dist/ort.js'));
     for (const os of ['darwin', 'win32', 'linux']) for (const cpu of ['x64', 'arm64']) {
-      const file = `node_modules/onnxruntime-node/bin/napi-v3/${os}/${cpu}/onnxruntime_binding.node`;
+      const file = `node_modules/onnxruntime-node/bin/napi-v6/${os}/${cpu}/onnxruntime_binding.node`;
       assert.equal(includes(file), os === platform && cpu === arch, file);
     }
   });
@@ -51,4 +51,15 @@ test('the builder and node-gyp can extract files and streamed headers', async t 
   fs.mkdirSync(headers);
   await gyp.extract({ input: fs.createReadStream(file), cwd: headers, strip: 1, filter: name => name.endsWith('.h') });
   assert.deepEqual(fs.readdirSync(headers), ['node.h']);
+});
+
+test('the voice installer can extract one native library from a ZIP', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nami-zip-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const Zip = createRequire(require.resolve('onnxruntime-node'))('adm-zip');
+  const archive = new Zip();
+  archive.addFile('lib/example.dll', Buffer.from('fixture'));
+  const zip = new Zip(archive.toBuffer());
+  zip.extractEntryTo(zip.getEntry('lib/example.dll'), dir, false, true);
+  assert.equal(fs.readFileSync(path.join(dir, 'example.dll'), 'utf8'), 'fixture');
 });

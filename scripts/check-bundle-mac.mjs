@@ -35,7 +35,7 @@ export function checkMacBundle({ file, arch, entries, inspect = inspectMachO }) 
   native(prebuild, /^spawn-helper$/, true);
   native(sharp + '/lib', /^sharp-darwin-[^/]+\.node$/);
   native(vips + '/lib', /^libvips-cpp\.[\d.]+\.dylib$/);
-  const ort = 'onnxruntime-node/bin/napi-v3/darwin/' + arch;
+  const ort = 'onnxruntime-node/bin/napi-v6/darwin/' + arch;
   native(ort, /^onnxruntime_binding\.node$/);
   native(ort, /^libonnxruntime\.[\d.]+\.dylib$/);
 }

@@ -55,8 +55,8 @@ test('the Windows targets leave the arch to the command line', () => {
 // `**/*` in front, and the app ships the whole repo. Both platforms did.
 test('no platform has its own files list; the onnxruntime cut is in the shared one', () => {
   for (const key of ['mac', 'win', 'linux', 'nsis', 'portable', 'dmg']) assert.equal(config[key]?.files, undefined, key);
-  assert.ok(config.files.includes('!node_modules/onnxruntime-node/bin/napi-v3/!(${platform})/**'));
-  assert.ok(config.files.includes('!node_modules/onnxruntime-node/bin/napi-v3/${platform}/!(${arch})/**'));
+  assert.ok(config.files.includes('!node_modules/onnxruntime-node/bin/napi-v6/!(${platform})/**'));
+  assert.ok(config.files.includes('!node_modules/onnxruntime-node/bin/napi-v6/${platform}/!(${arch})/**'));
 });
 
 test('the Windows workflow stages the runtime, inspects what it built, and runs the security gate', () => {

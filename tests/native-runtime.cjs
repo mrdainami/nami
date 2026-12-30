@@ -18,6 +18,10 @@ app.whenReady().then(async () => {
   let win, child;
   try {
     assert.equal(process.versions.electron, require('../package-lock.json').packages['node_modules/electron'].version, 'execute the locked Electron engine');
+    // Load the packaged binding and verify the CPU backend without running a model.
+    const ort = load('onnxruntime-node');
+    assert.ok(ort.listSupportedBackends().some(b => b.name === 'cpu' && b.bundled));
+    console.log('PASS: native voice runtime loads with a bundled CPU backend.');
     const sharp = load('sharp');
     assert.equal(sharp.versions.sharp, '0.35.6');
     assert.equal(sharp.versions.heif, '1.23.7');
