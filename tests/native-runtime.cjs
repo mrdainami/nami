@@ -19,9 +19,9 @@ app.whenReady().then(async () => {
   try {
     assert.equal(process.versions.electron, require('../package-lock.json').packages['node_modules/electron'].version, 'execute the locked Electron engine');
     const sharp = load('sharp');
-    assert.equal(sharp.versions.sharp, '0.35.4');
-    assert.equal(sharp.versions.heif, '1.23.2');
-    assert.equal(sharp.versions.vips, '8.18.6');
+    assert.equal(sharp.versions.sharp, '0.35.6');
+    assert.equal(sharp.versions.heif, '1.23.7');
+    assert.equal(sharp.versions.vips, '8.18.8');
     win = new BrowserWindow({ width: 800, height: 600, webPreferences: { sandbox: true } });
     await win.loadURL('data:text/html,<style>html,body{margin:0;background:rgb(0,0,255)}</style>');
     child = new WebContentsView({ webPreferences: { sandbox: true } });
