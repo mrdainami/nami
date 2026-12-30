@@ -13,8 +13,13 @@ const sessionDir = path.join(cwd, 'session');
 fs.mkdirSync(sessionDir);
 const panel = { kind: 'harness', title: 'Terminal', cwd: sessionDir, program: process.env.npm_node_execpath || 'node',
   args: ['-e', 'process.stdin.resume()'] };
+const other = path.join(root, 'second');
+fs.mkdirSync(other);
+const restored = native
+  ? { kind: 'run', oneShot: true, command: 'echo old-installer', cwd: other }
+  : { ...panel, cwd: other };
 fs.writeFileSync(path.join(profile, 'state.json'), JSON.stringify({
-  currentFolder: cwd, windows: [{ folder: cwd }], panelsByFolder: { [cwd]: [panel] },
+  currentFolder: cwd, windows: [{ folder: cwd }], panelsByFolder: { [cwd]: [panel], [other]: [restored] },
 }));
 const prefs = JSON.stringify({ envKeys: { TEST_KEY: 'fixture-only' }, theme: 'glass' });
 fs.writeFileSync(path.join(profile, 'settings.json'), prefs);
@@ -96,6 +101,30 @@ app.whenReady().then(async () => {
       assert.equal(attempts, 2);
       assert.equal(await run('!!document.querySelector(".launch-error")'), false);
     }
+    // The second folder comes from an existing profile. Restoring and closing
+    // it must never take over the first folder's session.
+    await run(`dainami.newWindow(${JSON.stringify(other)})`);
+    const second = BrowserWindow.getAllWindows().find(w => w !== win);
+    const runSecond = code => second.webContents.executeJavaScript(code);
+    await until(() => !second.webContents.isLoading() && second.webContents.getURL().startsWith('file:'));
+    await until(async () => (await runSecond('document.querySelector(".t-status .lbl")?.textContent')) === (native ? 'failed' : 'live'));
+    const tileId = 'document.querySelector(".tile").dataset.id';
+    const secondId = await runSecond(tileId);
+    const status = id => `dainami.termStatus({id:${JSON.stringify(id)}})`;
+    const firstStatus = status(await run(tileId));
+    if (native) {
+      await until(async () => (await runSecond(`dainami.loadPanels(${JSON.stringify(other)})`))[0]?.kind === 'shell');
+    } else {
+      assert.equal(await runSecond(status(secondId)), 'live');
+      assert.equal(await run(status(secondId)), 'unknown');
+      assert.equal(await run(firstStatus), 'live');
+    }
+    const [original] = await run(`dainami.loadPanels(${JSON.stringify(cwd)})`);
+    for (const key of ['kind', 'cwd', 'program', 'args']) assert.deepEqual(original[key], panel[key]);
+    second.destroy();
+    await until(async () => (await run(status(secondId))) === 'missing');
+    assert.equal(await run(firstStatus), native ? 'missing' : 'live');
+    console.log('PASS: ' + (native ? 'saved installer restores as a plain terminal.' : 'closing another project leaves this terminal live.'));
     await run('document.querySelector(".t-close").click()');
     await until(() => run('!document.querySelector(".tile")'));
     if (native && process.platform === 'darwin') {
@@ -112,13 +141,15 @@ app.whenReady().then(async () => {
       });
       console.log('PASS: unavailable terminal leaves the installer failed and never saves its command.');
     }
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'))).envKeys, JSON.parse(prefs).envKeys);
+    const saved = JSON.parse(fs.readFileSync(path.join(profile, 'settings.json')));
+    assert.deepEqual(saved.envKeys, JSON.parse(prefs).envKeys);
+    assert.equal(saved.theme, 'glass');
     console.log('PASS: failed tile, live count, safe diagnostics, ' + (native ? 'missing native guidance' : 'keyboard retry') + ' and close.');
   } catch (e) { console.error(e); process.exitCode = 1; }
   finally {
     clearTimeout(timeout);
-    win?.destroy();
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-    app.exit(process.exitCode || 0);
+    for (const window of BrowserWindow.getAllWindows()) window.destroy();
+    try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); }
+    finally { app.exit(process.exitCode || 0); }
   }
 });
