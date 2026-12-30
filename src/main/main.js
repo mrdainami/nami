@@ -1517,12 +1517,19 @@ function sessionPolicy(launch) {
 // interactive shell as before and stays a terminal afterwards.
 ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, program, args, seed, cont, sid, acpSid, name, watchDone, oneShot, purpose, agentId }) => {
   const wc = e.sender;
-  browserViews.registerSession({id,windowId:wc.id,title:name||command||kind||'Session'});
-  if (!pty) { sendWc(wc, 'term:data', { id, data: '\r\n[node-pty unavailable — terminal disabled]\r\n' }); return { ok: false }; }
-  // Primed at startup, so by the time anyone opens a tile this is already
-  // settled; the await only ever bites on a session created within the first
-  // second of launch.
-  const envPath = await userPath({ settings: readSettings() });
+  if (!pty) return { ok: false, reason: 'native' };
+  if (sessionOwners.has(id) || termSessions.has(id)) return { ok: false, reason: 'duplicate' };
+
+  // Reserve the id across the only await. Tile and window close both remove
+  // the reservation, so a slow shell lookup cannot leave a hidden process.
+  sessionOwners.set(id, wc.id);
+  let envPath;
+  try {
+    envPath = await userPath({ settings: readSettings() });
+    if (sessionOwners.get(id) !== wc.id || wc.isDestroyed?.()) return { ok: false, reason: 'cancelled' };
+  } finally {
+    sessionOwners.delete(id);
+  }
   // PowerShell 7 when the PC has it, looked for on the PATH the pane is about
   // to be given. Only Windows looks: a Mac pane is the user's own shell.
   const onWindows = process.platform === 'win32';
@@ -1607,7 +1614,7 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
     const head = (/^[A-Za-z][\w.-]*/.exec(String(command)) || [''])[0];
     if (Array.isArray(args) && reachesCmd(real(knownBin(head)).file, process.platform) && args.some((a) => shimSafe(a) !== String(a))) {
       sendWc(wc, 'term:data', { id, data: `\r\n[not started: this agent's name has a character in it that cannot be handed to ${head} safely on Windows — one of " % & | < > ^ ! ( )]\r\n` });
-      return { ok: false };
+      return { ok: false, reason: 'command' };
     }
     // withSpawnFlags first, while the head is still a bare name: it is keyed
     // by binary, and resolveRunCommand may replace the head with a full path.
@@ -1666,8 +1673,9 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
       cwd: (cwd && fs.existsSync(cwd)) ? cwd : os.homedir(),
       env: initialPromptEnv(sessionEnv(envPath, launch, policy), seedAgent, seed),
     });
-  } catch (err) { sendWc(wc, 'term:data', { id, data: '\r\n[could not start: ' + redactChildError(err, { settings: readSettings() }) + ']\r\n' }); return { ok: false }; }
+  } catch (_) { return { ok: false, reason: 'spawn' }; }
 
+  browserViews.registerSession({ id, windowId: wc.id, title: name || command || kind || 'Session' });
   termSessions.set(id, p);
   sessionOwners.set(id, wc.id);
   if (claudeWatch) watchTitle(id, wc, claudeWatch.transcript, { pid: p.pid, sid: claudeWatch.sid, cwd: claudeWatch.cwd });
@@ -1826,6 +1834,12 @@ ipcMain.handle('session:watch-title', (e, { id, agent, cwd, sid }) => {
   const key = STORE_AGENT[agent] || agent || 'claude';
   watchTitle(id, e.sender, null, { agent: key, sid, cwd });
   return { ok: true };
+});
+
+ipcMain.handle('term:status', (e, { id }) => {
+  if (!sessionOwners.has(id)) return 'missing';
+  if (sessionOwners.get(id) !== e.sender.id) return 'unknown';
+  return termSessions.has(id) ? 'live' : 'starting';
 });
 
 ipcMain.handle('term:write', (_e, { id, data }) => {

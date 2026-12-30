@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('dainami', {
   // The renderer styles window chrome per OS (traffic-light deck on mac,
   // titleBarOverlay clearance on windows); a string beats an IPC round-trip.
   platform: process.platform,
+  arch: process.arch,
   onFullScreen: (cb) => { const h = (_e, on) => cb(on); ipcRenderer.on('window:fullscreen', h); return () => ipcRenderer.removeListener('window:fullscreen', h); },
   droppedFilePath: (file) => { try { return webUtils.getPathForFile(file); } catch (_) { return ''; } },
 
@@ -132,6 +133,7 @@ contextBridge.exposeInMainWorld('dainami', {
   onDirChanged: (cb) => { const h = (_e, ev) => cb(ev); ipcRenderer.on('dir:changed', h); return () => ipcRenderer.removeListener('dir:changed', h); },
   chooseFolder: () => ipcRenderer.invoke('folder:choose'),
 
+  termStatus: (args) => ipcRenderer.invoke('term:status', args),
   termCreate: (args) => ipcRenderer.invoke('term:create', args),
   termWrite: (args) => ipcRenderer.invoke('term:write', args),
   termResize: (args) => ipcRenderer.invoke('term:resize', args),

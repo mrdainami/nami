@@ -273,11 +273,12 @@ const S = {
 
 let els = {};
 const tileEls = new Map();
-const browsers = createBrowserPane({ api, state: S, tiles: tileEls, uid, esc, helpIcon, isFile: isFilePanel, isSession: isSessionPanel,
+const browsers = createBrowserPane({ api, state: S, tiles: tileEls, uid, esc, helpIcon, isFile: isFilePanel,
   pin: pinFilePanel, focus: focusPanel, refresh: renderAll, save: savePanels,
   show: (o) => { S.overlay = o; renderOverlay(); }, dialog: overlay, close: closeOverlay, toast,
-  selection: openSelectionDraft, insertAnnotation, sessions: () => S.panels.filter(isSessionPanel).filter(p=>!p.exited), panelIcon:panelChip, settings: openSettings, closePanel, dictation: { start: startAnnotationDictation },
+  selection: openSelectionDraft, insertAnnotation, sessions: () => S.panels.filter(isSessionPanel).filter(canReceive), panelIcon:panelChip, settings: openSettings, closePanel, dictation: { start: startAnnotationDictation },
   tileMenu: (p) => tileMenu(p), showMenu: (x, y, items) => showMenu(x, y, items), openOutside: (p) => openOutside(p) });
+function canReceive(p) { return !p.exited && p.status !== 'starting' && p.status !== 'failed'; }
 function attachCompanion(p,owner) {
   if(!p||!owner)return;
   p.companionOf=owner;
@@ -290,7 +291,7 @@ async function insertAnnotation(payload,destinations) {
   for(const id of destinations) {
     try {
     const rec=tileEls.get(id),p=S.panels.find(p=>p.id===id);
-    if(!p||p.exited||!rec){failed.push({id,error:'Session is closed.'});continue;}
+    if(!p||!canReceive(p)||!rec){failed.push({id,error:'Session is closed.'});continue;}
     let text=payload.text || `${payload.note}\n\n${payload.reference}`;
     if(payload.image) {
       const grant=await api.browserAnnotationImage({action:'grant',id:payload.image.id,recipientIds:[id]});
@@ -1741,7 +1742,7 @@ async function followOneFile(p) {
 // and it asks with a toast rather than a picker — a right-click is a quick
 // gesture, and the fix is to click the session you meant first.
 async function addPathToSession(path, isDir) {
-  const live = S.panels.filter(isSessionPanel).filter((p) => !p.exited);
+  const live = S.panels.filter(isSessionPanel).filter(canReceive);
   if (!live.length) { toast('Open a session first.'); return; }
   const active = live.find((p) => p.id === S.activeId);
   const target = active || (live.length === 1 ? live[0] : null);
@@ -1753,9 +1754,9 @@ async function addPathToSession(path, isDir) {
 // The same verbs from an open tab. A tile is aimed at the session that owns
 // it; one with no live owner falls back to the rule the tree uses above.
 function tileTarget(p) {
-  const owner = p.owner && S.panels.find((s) => s.id === p.owner && isSessionPanel(s) && !s.exited);
+  const owner = p.owner && S.panels.find((s) => s.id === p.owner && isSessionPanel(s) && canReceive(s));
   if (owner) return owner;
-  const live = S.panels.filter(isSessionPanel).filter((s) => !s.exited);
+  const live = S.panels.filter(isSessionPanel).filter(canReceive);
   if (!live.length) { toast('Open a session first.'); return null; }
   const active = live.find((s) => s.id === S.activeId);
   const target = active || (live.length === 1 ? live[0] : null);
@@ -2211,6 +2212,8 @@ function statusMeta(p) {
     return { label: 'live', color: c.ok };
   }
   if (p.exited) return { label: 'closed', color: c.mut };
+  if (p.status === 'starting') return { label: 'starting', color: c.mut };
+  if (p.status === 'failed') return { label: 'failed', color: c.warn };
   // A one-shot says how its command went, not just that a shell is alive: the
   // whole reason the tile exists is the command, and "live" while sitting at a
   // finished prompt is the thing that read as a dead end.
@@ -2973,20 +2976,20 @@ function wireFileSelection(p, rec) {
   rec.body.addEventListener('contextmenu', (e) => {
     const selection = captureFileSelection(p, rec); if (!selection) return;
     e.preventDefault(); e.stopPropagation();
-    const sessions = S.panels.filter(isSessionPanel).filter((s) => !s.exited);
+    const sessions = S.panels.filter(isSessionPanel).filter(canReceive);
     showMenu(e.clientX, e.clientY, sessions.length ? sessions.map((s) => ({ label: `Send to ${s.title}…`, run: () => openSelectionDraft(p, selection, s.id) })) : [{ label: 'No open session', off: true }]);
   });
 }
 function openSelectionDraft(p, selection, destination) {
   if (!selection || !selection.text) return;
-  const sessions = S.panels.filter(isSessionPanel).filter((s) => !s.exited);
+  const sessions = S.panels.filter(isSessionPanel).filter(canReceive);
   if (!sessions.length) { toast('Open a session first.'); return; }
   S.overlay = { type: 'selection-draft', selection, note: '', destination: destination || (sessions.some((s) => s.id === p.owner) ? p.owner : sessions[0].id) };
   renderOverlay();
 }
 function renderSelectionDraft() {
   const o = S.overlay;
-  const sessions = S.panels.filter(isSessionPanel).filter((s) => !s.exited);
+  const sessions = S.panels.filter(isSessionPanel).filter(canReceive);
   const modal = overlay('modal modal--selection', `<div class="modal-head"><span class="title">Insert selection into session</span></div>
     <div class="modal-body selection-sheet"><div class="field-label">Sessions</div><div class="selection-recipients">${sessions.map((s) => `<label><input type="checkbox" data-selection-session="${esc(s.id)}"${(o.destinations || [o.destination]).includes(s.id) ? ' checked' : ''}${o.inserted?.includes(s.id) ? ' disabled' : ''}>${esc(s.title)} · ${tileEls.get(s.id)?.aiInput ? 'chat input' : 'terminal input'}${o.inserted?.includes(s.id) ? ' · inserted' : ''}</label>`).join('')}</div>
     <div class="context-reference">${esc(o.selection.reference)}</div><pre class="selection-preview">${esc(o.selection.text)}</pre>
@@ -3007,7 +3010,7 @@ function renderSelectionDraft() {
   q('#selection-note', modal).focus();
 }
 async function insertSessionText(id, text, { focus = true } = {}) {
-  const p = S.panels.find((s) => s.id === id && isSessionPanel(s) && !s.exited);
+  const p = S.panels.find((s) => s.id === id && isSessionPanel(s) && canReceive(s));
   const rec = p && tileEls.get(id);
   if (!rec) { toast('That session is no longer available.'); return false; }
   if (rec.aiInput) {
@@ -3033,7 +3036,7 @@ function wireImagePaste(p, rec) {
     e.preventDefault(); e.stopPropagation();
     rec.pasteQueue = (rec.pasteQueue || Promise.resolve()).then(async () => {
       for (const file of files) {
-        if (p.exited || !S.panels.includes(p)) { toast('That session is no longer available.'); return; }
+        if (!canReceive(p) || !S.panels.includes(p)) { toast('That session is no longer available.'); return; }
         if ((p.imageAttachments || []).length >= 20) { toast('Hide or remove an image before adding more.'); return; }
         const dataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
         const saved = await api.savePastedImage(dataUrl);
@@ -3055,7 +3058,7 @@ function mountSessionImages(p, rec) {
   rec.root.appendChild(strip);
   let signature = '';
   rec.refreshImages = () => {
-    const next = JSON.stringify([!!p.exited, p.imageAttachments || []]);
+    const next = JSON.stringify([!canReceive(p), p.imageAttachments || []]);
     if (next === signature) return;
     signature = next;
     strip.innerHTML = '';
@@ -3063,11 +3066,11 @@ function mountSessionImages(p, rec) {
       const item = document.createElement('div'); item.className = 'image-attachment';
       item.innerHTML = `<button class="image-open" title="Open pasted image"><img alt="Pasted image" src="${esc(image.thumbnail)}"></button><button class="image-insert">Insert path</button><button class="image-remove" title="Hide thumbnail; keeps the file and terminal text">Hide</button>`;
       q('.image-open', item).onclick = () => { focusPanel(p.id); openFile(image.path, { pin: true }); };
-      const insert = q('.image-insert', item); insert.disabled = !!p.exited;
+      const insert = q('.image-insert', item); insert.disabled = !canReceive(p);
       insert.onclick = async () => {
         insert.disabled = true;
         await insertSessionText(p.id, shellQuote(image.path) + ' ');
-        insert.disabled = !!p.exited;
+        insert.disabled = !canReceive(p);
       };
       q('.image-remove', item).onclick = () => {
         p.imageAttachments = p.imageAttachments.filter((a) => a.id !== image.id);
@@ -3529,12 +3532,32 @@ function oscLinkHandler(p) {
     },
   };
 }
+function refreshLaunch(p) {
+  refreshTileHead(p); refreshRail(); renderHeader(); browsers.decorate();
+}
 async function startProcess(p, cols, rows) {
-  if (p.started) return; p.started = true;
+  if (p.started || !S.panels.includes(p)) return;
+  p.started = true;
+  p.status = 'starting';
+  p.startError = null;
+  refreshLaunch(p);
   // A name nami chose deliberately rides down into claude, so the conversation
   // reads the same from every other surface that lists it.
   const name = shouldPushName(p.titleSource) ? p.title : null;
-  const made = await api.termCreate({ id: p.id, cwd: p.cwd, cols, rows, kind: p.kind, command: p.command, program: p.program, args: p.args, seed: p.seed, cont: p.cont, sid: p.sid, acpSid: p.acpSid, name, watchDone: !!p.watchDone, oneShot: !!p.oneShot, purpose: p.purpose, agentId: p.agentId });
+  let made;
+  try {
+    made = await api.termCreate({ id: p.id, cwd: p.cwd, cols, rows, kind: p.kind, command: p.command, program: p.program, args: p.args, seed: p.seed, cont: p.cont, sid: p.sid, acpSid: p.acpSid, name, watchDone: !!p.watchDone, oneShot: !!p.oneShot, purpose: p.purpose, agentId: p.agentId });
+  } catch (_) {
+    // The reply can be lost after spawn. Never start a second copy blindly.
+    let status;
+    try { status = await api.termStatus({ id: p.id }); } catch (_) {}
+    made = { ok: status === 'live', reason: status === 'missing' ? 'spawn' : 'unknown' };
+  }
+  if (p.exited || !S.panels.includes(p)) return;
+  p.status = made?.ok ? 'live' : 'failed';
+  p.startError = made?.ok ? null : made?.reason || 'unknown';
+  refreshLaunch(p);
+  if (!made?.ok) return;
   // Windows only: an agent that npm installed is a .cmd file, and a first
   // message cannot be handed to one safely (src/main/cmd-shim.js). Rather than
   // let it vanish, it goes on the clipboard, one paste away from where it was
@@ -4546,12 +4569,9 @@ function panelSnapshot() {
     if (p.kind === 'editor') return { kind: 'editor', filePath: p.filePath, ...own(p), ...size(p) };
     if (p.kind === 'viewer') return { kind: 'viewer', filePath: p.filePath, ...own(p), ...size(p) };
     if (p.kind === 'card') return { kind: 'card', item: p.item, ...own(p), ...size(p) };
-    // A one-shot that has run comes back as a plain terminal, not as its
-    // command. Restoring the command re-ran it: leave an install tile on the
-    // desk, quit, and Nami piped curl into bash again on the next launch, and
-    // the one after that. A session is worth restoring; an errand is not.
-    if (p.oneShot && (p.commandDone || p.exited)) {
-      return { kind: 'shell', title: p.title, titleSource: p.titleSource, code: p.code, chipKind: p.chipKind, cwd: p.cwd, ...size(p) };
+    // Persist only the shell, even if quit interrupts launch or installation.
+    if (p.oneShot || p.watchDone || p.purpose === 'installer') {
+      return { kind: 'shell', title: 'Terminal', cwd: p.cwd, ...size(p) };
     }
     return { kind: p.kind, title: p.title, titleSource: p.titleSource, code: p.code, chipKind: p.chipKind, cwd: p.cwd, command: p.command, program: p.program, args: p.args, sid: p.sid, acpSid: p.acpSid, oneShot: p.oneShot, purpose: p.purpose, agentId: p.agentId, watchDone: p.watchDone, ...size(p) };
   });
@@ -4591,6 +4611,7 @@ async function restorePanels(snaps) {
       else if (s.kind === 'viewer') await openFile(s.filePath, { pin: true });
       else if (s.kind === 'card' && s.item) await openCard(s.item, { pin: true });
       else if (s.kind === 'ai') continue; // retired session kind — nothing to bring back
+      else if (s.oneShot || s.watchDone || s.purpose === 'installer') startPanel({ kind: 'shell', title: 'Terminal', cwd: s.cwd });
       else if (s.kind) startPanel({ kind: s.kind, title: s.title, titleSource: s.titleSource, code: s.code, chipKind: s.chipKind, cwd: s.cwd, command: s.command, program: s.program, args: s.args, sid: s.sid, acpSid: s.acpSid, view: s.view, oneShot: s.oneShot, purpose: s.purpose, agentId: s.agentId, watchDone: s.watchDone, cont: s.kind === 'claude' ? (!!s.sid || s === newestLegacy) : !!s.acpSid });
       // A snapshot from before spans existed carries none, and a panel with no
       // span renders at the default. That is the whole of the migration.
@@ -4659,6 +4680,7 @@ function startPanel(opts) {
   // A cont-without-sid panel is the legacy --continue migration — minting an id
   // there would turn --continue into --resume <nothing> and break it.
   if (p.kind === 'claude' && !p.sid && !p.cont) p.sid = crypto.randomUUID();
+  if (p.kind !== 'acp' && !p.sceneStatic) p.status = 'starting';
   p.cwd = cwd; // an explicit `cwd: undefined` in opts must not beat the fallback
   S.panels.unshift(p); S.activeId = p.id; S.expandedId = null;
   if (S.view === 'split') { S.split = splitAfter({ ...S.split, panels: S.panels }, { type: 'select-session', id: p.id }); S.splitFull = null; }
@@ -6809,7 +6831,7 @@ async function switchToFolder(info) {
   // Live work is never torn down to make room. Offer it a window of its own
   // instead — the same ⧉ the popover already has, just asked for at the right
   // moment.
-  const live = S.panels.filter((p) => isSessionPanel(p) && p.status === 'live' && !p.exited);
+  const live = S.panels.filter((p) => isSessionPanel(p) && ['starting', 'live'].includes(p.status) && !p.exited);
   if (live.length) { openSwitchChoice(info, live); return; }
   await swapDesk(info);
 }
