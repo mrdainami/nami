@@ -1,0 +1,106 @@
+name: mac
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      require_signing:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      NAMI_TARGET_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify the machine before installing native dependencies
+        run: |
+          node -e 'if (process.arch !== process.env.NAMI_TARGET_ARCH) process.exit(1)'
+          cpu=$(uname -m)
+          test "${cpu/x86_64/x64}" = "$NAMI_TARGET_ARCH"
+      - uses: actions/cache@v4
+        with:
+          path: build/models
+          key: whisper-${{ runner.os }}-${{ hashFiles('scripts/fetch-model.mjs', 'src/main/stt-model.js') }}
+      - run: npm ci
+      - run: npm test
+      - run: npm run check:security
+
+      - name: Build without release credentials
+        if: ${{ !inputs.require_signing }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run dist -- --${{ matrix.arch }} -c.dmg.sign=false
+      - name: Build, sign and notarize
+        if: inputs.require_signing
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -eu
+          test -n "$CSC_LINK" && test -n "$APPLE_API_KEY_P8" && test -n "$APPLE_API_KEY_ID" && test -n "$APPLE_API_ISSUER" || exit 1
+          umask 077
+          export APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$APPLE_API_KEY"
+          umask 022
+          npm run dist -- --${{ matrix.arch }}
+      - name: Verify the update and installer contents
+        env:
+          SIGNED: ${{ inputs.require_signing }}
+        run: |
+          set -eu
+          work=$(mktemp -d)
+          dmg="release/Nami-$NAMI_TARGET_ARCH.dmg"
+          zip="release/Nami-$NAMI_TARGET_ARCH.zip"
+          check_app() {
+            export NAMI_TEST_APP_ROOT="$1/Contents/Resources/app.asar"
+            node scripts/check-bundle.mjs
+            if [ "$SIGNED" = true ]; then
+              codesign --verify --deep --strict "$1"
+              spctl -a -vvv -t exec "$1"
+              xcrun stapler validate "$1"
+            fi
+          }
+          ditto -x -k "$zip" "$work/update"
+          check_app "$work/update/Nami.app"
+          if [ "$SIGNED" = true ]; then
+            spctl -a -vvv -t open --context context:primary-signature "$dmg"
+            xcrun stapler validate "$dmg"
+          fi
+          hdiutil attach -readonly -nobrowse -mountpoint "$work/installer" "$dmg"
+          trap 'hdiutil detach "$work/installer"' EXIT
+          check_app "$work/installer/Nami.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nami-mac-${{ matrix.arch }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 7
