@@ -4,6 +4,10 @@ const { app, BrowserWindow, safeStorage } = require('electron');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { createRequire } = require('node:module');
 const assert = require('node:assert/strict');
+if (process.env.NAMI_TARGET_ARCH && process.arch !== process.env.NAMI_TARGET_ARCH) {
+  console.error(`Electron test runner is ${process.arch}, expected ${process.env.NAMI_TARGET_ARCH} for this package.`);
+  process.exit(1);
+}
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nami-basic-runtime-'));
 const load = createRequire(path.join(process.env.NAMI_TEST_APP_ROOT || path.resolve(__dirname, '..'), 'package.json'));
 const note = path.join(root, 'note.md'); fs.writeFileSync(note, '# Fixture\n\nFirst paragraph.\n');

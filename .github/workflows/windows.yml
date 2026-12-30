@@ -187,6 +187,8 @@ jobs:
         run: node scripts/check-bundle.mjs
 
       - name: Exercise the packaged terminal, editor and native images
+        env:
+          NAMI_TARGET_ARCH: ${{ matrix.arch }}
         shell: pwsh
         run: |
           $bundles = @(Get-ChildItem -Path 'release/win*-unpacked/resources/app.asar')
