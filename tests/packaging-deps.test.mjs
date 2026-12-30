@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import yaml from 'js-yaml';
@@ -30,3 +31,24 @@ for (const platform of ['darwin', 'win32']) for (const arch of ['x64', 'arm64'])
     }
   });
 }
+
+// Resolve the archive libraries the same way as their callers. The builder
+// passes a filename, while node-gyp streams the downloaded headers into tar.
+test('the builder and node-gyp can extract files and streamed headers', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nami-archive-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const builder = createRequire(require.resolve('app-builder-lib'))('tar');
+  const gyp = createRequire(require.resolve('node-gyp'))('tar');
+  const file = path.join(dir, 'fixture.tar.gz');
+  fs.writeFileSync(path.join(dir, 'node.h'), 'fixture');
+  fs.writeFileSync(path.join(dir, 'other.txt'), 'ignore');
+  await builder.create({ cwd: dir, file, gzip: true, portable: true, prefix: 'include' }, ['node.h', 'other.txt']);
+  const unpack = path.join(dir, 'unpack');
+  fs.mkdirSync(unpack);
+  await builder.extract({ file, cwd: unpack, strip: 1 });
+  assert.equal(fs.readFileSync(path.join(unpack, 'node.h'), 'utf8'), 'fixture');
+  const headers = path.join(dir, 'headers');
+  fs.mkdirSync(headers);
+  await gyp.extract({ input: fs.createReadStream(file), cwd: headers, strip: 1, filter: name => name.endsWith('.h') });
+  assert.deepEqual(fs.readdirSync(headers), ['node.h']);
+});

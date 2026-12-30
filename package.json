@@ -64,6 +64,8 @@
   "//deps": "transformers and onnxruntime-node are pinned exactly on purpose: a v3→v4 transformers bump swaps the tokenizer and the wasm-vendoring story, and onnxruntime-node's prebuilt-binary layout moves between napi generations. Re-pin deliberately, never by caret drift. Packaging lives in electron-builder.yml.",
   "//overrides": "The updater and builder constrain semver to an older minor. Use the patched 7.x already shared by Electron and Sharp. The Markdown math adapter only uses renderToString and shares Crepe’s copy of KaTeX.",
   "overrides": {
+    "app-builder-lib": { "tar@7": "8.2.3" },
+    "@electron/rebuild": { "node-gyp": "13.2.0" },
     "minimatch@>=9 <11": "11.0.31",
     "semver@~7.7.3": "7.8.6",
     "micromark-extension-math": { "katex": "0.18.4" },

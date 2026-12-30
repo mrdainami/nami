@@ -5,6 +5,8 @@ step for the UI — you edit a file and restart.
 
 ## Run it
 
+Use Node 22.22.2 or later on the 22.x line, or Node 24.15.0 or later on the 24.x line. The native build tool requires these patch levels.
+
 ```bash
 git clone https://github.com/mrdainami/nami.git
 cd nami

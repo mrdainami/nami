@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '^22.22.2'
           cache: npm
       - name: Verify the machine before installing native dependencies
         run: |

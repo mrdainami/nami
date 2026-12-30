@@ -76,7 +76,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '^22.22.2'
           cache: npm
 
       # Same cache as release.yml, keyed per OS so the two never share a folder.
@@ -225,7 +225,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '^22.22.2'
           cache: npm
 
       # The script needs one small library and none of the app, so nothing is
