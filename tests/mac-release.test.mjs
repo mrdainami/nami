@@ -30,3 +30,14 @@ test('each Mac builds only its native architecture and checks the downloaded cop
   assert.match(run, /check-bundle/);
   assert.match(run, /stapler validate/);
 });
+
+test('one draft follows the verified Mac feed and both signed builds', () => {
+  const jobs = read('.github/workflows/release.yml').jobs;
+  assert.equal(jobs.mac.with.require_signing, true);
+  assert.equal(jobs.windows.with.require_signing, true);
+  assert.deepEqual(jobs.draft.needs, ['mac', 'windows']);
+  const run = jobs.draft.steps.map(s => s.run || '').join('\n');
+  assert.ok(run.includes('mac-feed.mjs'));
+  assert.ok(run.indexOf('check-update-metadata.mjs') < run.indexOf('gh release create'));
+  assert.match(run, /--draft/);
+});
