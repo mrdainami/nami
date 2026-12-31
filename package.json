@@ -1,7 +1,7 @@
 {
   "name": "nami",
   "productName": "Nami",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Nami — AI agent workbench, by Dainami AI. Open a folder, run Claude Code and other agents as paper tiles.",
   "main": "src/main/main.js",
   "author": "Calvin Hia",
@@ -65,11 +65,17 @@
   "//overrides": "Keep node-gyp 13 with tar 8 for streaming extraction. The voice installer uses adm-zip. Both builder matchers use minimatch 11. Share patched semver 7 and the editor’s KaTeX.",
   "overrides": {
     "adm-zip": "0.7.2",
-    "app-builder-lib": { "tar@7": "8.2.3" },
-    "@electron/rebuild": { "node-gyp": "13.2.0" },
+    "app-builder-lib": {
+      "tar@7": "8.2.3"
+    },
+    "@electron/rebuild": {
+      "node-gyp": "13.2.0"
+    },
     "minimatch@>=9 <11": "11.0.31",
     "semver@~7.7.3": "7.8.6",
-    "micromark-extension-math": { "katex": "0.18.4" },
+    "micromark-extension-math": {
+      "katex": "0.18.4"
+    },
     "@huggingface/transformers": {
       "onnxruntime-node": "$onnxruntime-node",
       "sharp": "$sharp"
