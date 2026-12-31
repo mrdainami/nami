@@ -43,7 +43,9 @@ async function sendPing({ settings, saveSettings, isPackaged, env, version, arch
     if (plan.mintedId) {
       // Persist before sending: an id that cannot be saved would be minted
       // fresh every launch, and each one would count as a brand-new user.
-      try { saveSettings({ pingId: plan.mintedId }); } catch (_) { return { sent: false, reason: 'save' }; }
+      try {
+        if (saveSettings({ pingId: plan.mintedId })?.ok === false) return { sent: false, reason: 'save' };
+      } catch (_) { return { sent: false, reason: 'save' }; }
     }
     const doFetch = fetchImpl || ((...a) => fetch(...a));
     await doFetch(plan.url, {

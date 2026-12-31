@@ -113,3 +113,11 @@ test('even a throwing saveSettings cannot break the launch', async () => {
   // with an id that would be different again tomorrow.
   assert.equal(r.sent, false);
 });
+
+test('refused ID storage skips the launch request', async () => {
+  let fetched = false;
+  const result = await sendPing({ ...base(), saveSettings: () => ({ ok: false }),
+    fetchImpl: async () => { fetched = true; } });
+  assert.deepEqual(result, { sent: false, reason: 'save' });
+  assert.equal(fetched, false);
+});

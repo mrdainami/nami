@@ -66,7 +66,7 @@ test('writes go through a tmp file and rename, never a partial settings.json', (
 
 test('a failing write reports {ok:false} instead of throwing', () => {
   const io = memIo();
-  io.write = () => { throw new Error('disk full'); };
+  io.write = () => { throw Object.assign(Error('write'), { code: 'ENOSPC' }); };
   const res = writeSettings({ file: '/x.json', patch: { theme: 'paper' }, io });
   assert.equal(res.ok, false);
   assert.match(res.error, /disk full/);
@@ -115,4 +115,36 @@ test('normalizeView knows desk and split and falls back to the desk', () => {
   assert.equal(normalizeView('split'), 'split');
   assert.equal(normalizeView('desk'), 'desk');
   for (const bad of ['', null, undefined, 'focus', 42]) assert.equal(normalizeView(bad), 'desk');
+});
+
+test('a failed read never turns a preference write into a replacement file', () => {
+  for (const raw of ['', '{"secret":"dummy"', 'null', '42', '[]', '{"envKeys":[]}']) {
+    const io = memIo(), file = '/profile';
+    io.files.set(file, raw);
+    const result = writeSettings({ file, io, patch: { view: 'desk' } });
+    assert.equal(result.ok, false, raw);
+    assert.equal(io.files.get(file), raw);
+    assert.equal(io.writes.length, 0);
+    assert.ok(!result.error.includes('dummy'));
+  }
+});
+
+test('key edits fail closed on transient read errors and retry from the entire profile', () => {
+  const io = memIo(), file = '/profile';
+  const raw = JSON.stringify({ envKeys: { KEEP: 'dummy', OLD: 'other' }, theme: 'paper' });
+  io.files.set(file, raw);
+  const read = io.read;
+  io.read = () => { throw Object.assign(Error('temporary'), { code: 'EIO' }); };
+  const patch = doc => ({ envKeys: { KEEP: doc.envKeys.KEEP, NEW: 'changed' } });
+  assert.equal(writeSettings({ file, io, patch }).ok, false);
+  assert.equal(io.files.get(file), raw);
+  io.read = read;
+  assert.deepEqual(writeSettings({ file, io, patch }), { ok: true });
+  assert.deepEqual(readSettings({ file, io }), { envKeys: { KEEP: 'dummy', NEW: 'changed' }, theme: 'paper' });
+});
+
+test('preference save replies contain no settings or keys', () => {
+  const io = memIo(), file = '/profile';
+  io.files.set(file, '{"envKeys":{"SECRET":"dummy"}}');
+  assert.deepEqual(writeSettings({ file, io, patch: { theme: 'glass' } }), { ok: true });
 });

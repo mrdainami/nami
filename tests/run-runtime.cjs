@@ -7,6 +7,7 @@ if (require.main === module) {
   const electron = require('electron');
   for (const [file, ...args] of [
     ['basic-app-runtime.cjs'],
+    ['profile-runtime.cjs'],
     ['native-runtime.cjs', '--images-only'],
     ['terminal-recovery.cjs'],
     ['terminal-recovery.cjs', '--missing-native'],

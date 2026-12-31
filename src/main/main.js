@@ -191,10 +191,23 @@ function killSession(id) {
 // ---- state (restart-proof) -------------------------------------------------
 function stateFile() { return path.join(app.getPath('userData'), 'state.json'); }
 let state = { recentFolders: [], currentFolder: null, panels: [], panelsByFolder: {}, windows: [] };
+let workspaceReadOnly = false;
 function loadState() {
-  try { state = Object.assign(state, JSON.parse(fs.readFileSync(stateFile(), 'utf8'))); } catch (_) {}
-  if (!state.panelsByFolder || typeof state.panelsByFolder !== 'object') state.panelsByFolder = {};
-  if (!Array.isArray(state.windows)) state.windows = [];
+  try {
+    const saved = settingsStore.readProfileObject(stateFile());
+    const layouts = saved.panelsByFolder;
+    if (('panelsByFolder' in saved && (!layouts || typeof layouts !== 'object' || Array.isArray(layouts)
+        || !Object.values(layouts).every(Array.isArray)))
+        || ['windows', 'recentFolders', 'panels'].some(k => k in saved && !Array.isArray(saved[k]))
+        || saved.windows?.some(w => !w || typeof w !== 'object' || Array.isArray(w))) {
+      throw Error('Invalid workspace');
+    }
+    state = { ...state, ...saved };
+  } catch (_) {
+    // A later timer or quit must not overwrite a desk we never loaded.
+    workspaceReadOnly = true;
+    return;
+  }
   // pre-multi-window states kept a single desk in `panels`
   if (Array.isArray(state.panels) && state.panels.length && state.currentFolder && !state.panelsByFolder[state.currentFolder]) {
     state.panelsByFolder[state.currentFolder] = state.panels;
@@ -209,13 +222,15 @@ let saveTimer = null;
 function persist(partial) {
   if (partial) state = Object.assign(state, partial);
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
-      fs.writeFileSync(stateFile() + '.tmp', JSON.stringify(state, null, 2));
-      fs.renameSync(stateFile() + '.tmp', stateFile());
-    } catch (_) {}
-  }, 250);
+  if (!workspaceReadOnly) saveTimer = setTimeout(saveWorkspace, 250);
+}
+function saveWorkspace() {
+  if (workspaceReadOnly) return;
+  try {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
+    fs.writeFileSync(stateFile() + '.tmp', JSON.stringify(state, null, 2));
+    fs.renameSync(stateFile() + '.tmp', stateFile());
+  } catch (_) {}
 }
 
 // ---- settings (how the app behaves: theme, model, transcription) ------------
@@ -635,11 +650,7 @@ app.on('before-quit', () => {
   clearTimeout(winSnapTimer);
   state.windows = rememberedWindows({ open: openWindowRecords(), lastClosed: lastClosedWindow });
   clearTimeout(saveTimer);
-  try {
-    fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
-    fs.writeFileSync(stateFile() + '.tmp', JSON.stringify(state, null, 2));
-    fs.renameSync(stateFile() + '.tmp', stateFile());
-  } catch (_) {}
+  saveWorkspace();
   for (const id of [...termSessions.keys()]) killSession(id);
 });
 
@@ -707,6 +718,7 @@ ipcMain.handle('boot', (e) => {
   bootSeq += 1;
   return {
     winId: bootSeq,
+    workspaceReadOnly,
     // Where `~` is. The renderer used to read it off the front of a path, which
     // works for /Users/you and says nothing about a project on D:\.
     home: os.homedir(),
@@ -746,7 +758,7 @@ ipcMain.handle('boot', (e) => {
 ipcMain.handle('panels:save', (_e, { panels, folder }) => {
   state.panelsByFolder[folderKey(folder)] = Array.isArray(panels) ? panels.slice(0, 12) : [];
   persist();
-  return { ok: true };
+  return { ok: !workspaceReadOnly };
 });
 // A folder switch inside a live window needs the incoming folder's desk without
 // a restart — same snapshot boot would have handed it.
@@ -1127,15 +1139,13 @@ ipcMain.handle('settings:reveal', () => { try { shell.showItemInFolder(settingsF
 ipcMain.handle('keys:set', (_e, { name, value }) => {
   if (!KEY_NAME_RE.test(String(name || ''))) return { ok: false, error: 'The name has to look like AN_ENV_VAR.' };
   if (!value || !String(value).trim()) return { ok: false, error: 'Paste the secret first.' };
-  const next = Object.assign({}, storedEnvKeys(), { [name]: String(value).trim() });
-  const res = writeSettings({ envKeys: next });
-  return res.ok ? { ok: true } : res;
+  return writeSettings(doc => ({ envKeys: { ...doc.envKeys, [name]: String(value).trim() } }));
 });
-ipcMain.handle('keys:delete', (_e, { name }) => {
-  const next = Object.assign({}, storedEnvKeys()); delete next[name];
-  const res = writeSettings({ envKeys: next });
-  return res.ok ? { ok: true } : res;
-});
+ipcMain.handle('keys:delete', (_e, { name }) => writeSettings(doc => {
+  const next = { ...doc.envKeys };
+  delete next[name];
+  return { envKeys: next };
+}));
 ipcMain.handle('keys:reveal', (_e, { name }) => ({ value: storedEnvKeys()[name] || '' }));
 ipcMain.handle('settings:set', (_e, patch) => {
   const clean = {};
