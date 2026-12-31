@@ -1,14 +1,14 @@
 // A real app, renderer, editor and PTY with disposable files. The optional root
 // exercises packaged first-party code without adding a debug bridge to the app.
 const { app, BrowserWindow, safeStorage } = require('electron');
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path');
 const { createRequire } = require('node:module');
 const assert = require('node:assert/strict');
 if (process.env.NAMI_TARGET_ARCH && process.arch !== process.env.NAMI_TARGET_ARCH) {
   console.error(`Electron test runner is ${process.arch}, expected ${process.env.NAMI_TARGET_ARCH} for this package.`);
   process.exit(1);
 }
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nami-basic-runtime-'));
+const { root, finish } = require('./run-runtime.cjs')('nami-basic-runtime-');
 const load = createRequire(path.join(process.env.NAMI_TEST_APP_ROOT || path.resolve(__dirname, '..'), 'package.json'));
 const note = path.join(root, 'note.md'); fs.writeFileSync(note, '# Fixture\n\nFirst paragraph.\n');
 const profile = path.join(root, 'profile'); fs.mkdirSync(profile);
@@ -58,5 +58,9 @@ app.whenReady().then(async () => {
     assert.ok(fs.readFileSync(note, 'utf8').includes('First paragraph.'));
     console.log('PASS: real Markdown editor loads, Enter inserts a paragraph, typed content saves to the same file.');
   } catch (error) { console.error(error); process.exitCode = 1; }
-  finally { clearTimeout(timer); for (const win of BrowserWindow.getAllWindows()) win.destroy(); try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } finally { app.exit(process.exitCode || 0); } }
+  finally {
+    clearTimeout(timer);
+    try { for (const win of BrowserWindow.getAllWindows()) win.destroy(); }
+    finally { finish(app); }
+  }
 });

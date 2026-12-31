@@ -2,12 +2,12 @@
 // otherwise exercise this checkout. All input and profile data are synthetic.
 const { app, BrowserWindow, WebContentsView } = require('electron');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path');
 const { createRequire } = require('node:module');
 const { execFileSync } = require('node:child_process');
 const root = process.env.NAMI_TEST_APP_ROOT || path.resolve(__dirname, '..');
 const load = createRequire(path.join(root, 'package.json'));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nami-native-fixture-'));
+const { root: tmp, finish } = require('./run-runtime.cjs')('nami-native-fixture-');
 app.setPath('userData', path.join(tmp, 'profile'));
 app.on('window-all-closed', () => {}); // speech still runs after capture windows close
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
@@ -81,7 +81,8 @@ app.whenReady().then(async () => {
     console.log(`PASS: ${process.arch} native image libraries and two real offline speech transcriptions from bundled weights.`);
   } catch (error) { console.error(error); process.exitCode = 1; }
   finally {
-    clearTimeout(watchdog); child?.webContents.close(); win?.destroy();
-    fs.rmSync(tmp, { recursive: true, force: true }); app.exit(process.exitCode || 0);
+    clearTimeout(watchdog);
+    try { child?.webContents.close(); win?.destroy(); }
+    finally { finish(app); }
   }
 });

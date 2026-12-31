@@ -1,10 +1,10 @@
 // Exercise a real failed tile without launching an agent or using the system clipboard.
 const { app, BrowserWindow, clipboard } = require('electron');
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path');
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const load = createRequire(path.join(process.env.NAMI_TEST_APP_ROOT || path.resolve(__dirname, '..'), 'package.json'));
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nami-start-'));
+const { root, finish } = require('./run-runtime.cjs')('nami-start-');
 const profile = path.join(root, 'profile'), cwd = path.join(root, 'project');
 fs.mkdirSync(profile); fs.mkdirSync(cwd);
 const shots = process.env.NAMI_RECOVERY_SHOTS;
@@ -148,8 +148,7 @@ app.whenReady().then(async () => {
   } catch (e) { console.error(e); process.exitCode = 1; }
   finally {
     clearTimeout(timeout);
-    for (const window of BrowserWindow.getAllWindows()) window.destroy();
-    try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); }
-    finally { app.exit(process.exitCode || 0); }
+    try { for (const window of BrowserWindow.getAllWindows()) window.destroy(); }
+    finally { finish(app); }
   }
 });
