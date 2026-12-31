@@ -92,9 +92,11 @@ test('launcher metadata survives snapshot and restore without storing secret val
 
 test('renderer startProcess sends launch metadata to the real PTY boundary', async () => {
   let result;
-  const context = { shouldPushName: () => false, api: { termCreate: async (request) => { result = await spawnBoundary(request); } } };
+  const panel = { kind: 'run', command: 'codex', agentId: 'codex', purpose: 'agent' };
+  const context = { S: { panels: [panel] }, refreshLaunch() {}, shouldPushName: () => false,
+    api: { termCreate: async (request) => { result = await spawnBoundary(request); return result.result; } } };
   vm.runInNewContext(renderer.slice(renderer.indexOf('async function startProcess('), renderer.indexOf('function setAttention(')), context);
-  await context.startProcess({ kind: 'run', command: 'codex', agentId: 'codex', purpose: 'agent' }, 80, 24);
+  await context.startProcess(panel, 80, 24);
   assert.equal(result.captured.env.OPENAI_API_KEY, 'saved');
 });
 
@@ -365,7 +367,7 @@ test('windows: a library agent whose file name is a command is not started throu
   const shim = 'C:\\Users\\cal\\AppData\\Roaming\\npm\\opencode.cmd';
   const refused = await launch('x&calc', shim);
   assert.equal(refused.fake.captured, undefined);
-  assert.deepEqual({ ...refused.result }, { ok: false });
+  assert.deepEqual({ ...refused.result }, { ok: false, reason: 'command' });
   assert.match(refused.messages.map((m) => m.data).join(''), /not started/);
   assert.ok((await launch('reviewer', shim)).fake.captured, 'an ordinary name starts as ever');
   assert.ok((await launch('x&calc', 'C:\\tools\\opencode.exe')).fake.captured, 'and a real .exe takes any name');
@@ -422,4 +424,36 @@ test('windows: a library agent named like a command starts once its shim has bee
   assert.ok(fake.captured, 'started');
   assert.deepEqual({ ...result }, { ok: true });
   assert.ok(fake.captured.args[fake.captured.args.length - 1].endsWith("'x&calc' " + psNativeArg('--prompt=say "hi"')), fake.captured.args[fake.captured.args.length - 1]);
+});
+
+test('missing PTY and spawn failures have safe categories and no registered session', async () => {
+  for (const [pty, reason] of [[null, 'native'], [{ spawn() { throw Error('saved-other'); } }, 'spawn']]) {
+    const registered = [], sessionOwners = new Map();
+    const { result } = await spawnBoundary({ kind: 'shell' }, settings, {
+      pty, sessionOwners, browserViews: { registerSession: s => registered.push(s) },
+    });
+    assert.deepEqual({ ...result }, { ok: false, reason });
+    assert.equal(sessionOwners.size, 0);
+    assert.deepEqual(registered, []);
+  }
+});
+test('a tile closed during PATH lookup never spawns a process', async () => {
+  const sessionOwners = new Map();
+  const { result, captured } = await spawnBoundary({ kind: 'shell' }, settings, {
+    sessionOwners, userPath: async () => { sessionOwners.delete('test'); return '/bin'; },
+  });
+  assert.equal(captured, undefined);
+  assert.equal(result.reason, 'cancelled');
+});
+test('a second create cannot overwrite an existing process', async () => {
+  const { result, captured } = await spawnBoundary({ kind: 'shell' }, settings, { termSessions: new Map([['test', {}]]) });
+  assert.equal(result.reason, 'duplicate');
+  assert.equal(captured, undefined);
+});
+test('a missing project never redirects shell, agent or installer commands to home', async () => {
+  for (const request of [{ kind: 'shell' }, { kind: 'claude' }, { kind: 'run', oneShot: true, command: 'install' }]) {
+    const { result, captured } = await spawnBoundary(request, settings, { fs: { existsSync: () => false } });
+    assert.equal(captured, undefined);
+    assert.deepEqual({ ...result }, { ok: false, reason: 'spawn' });
+  }
 });

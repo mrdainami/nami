@@ -1,10 +1,14 @@
 // A real app, renderer, editor and PTY with disposable files. The optional root
 // exercises packaged first-party code without adding a debug bridge to the app.
 const { app, BrowserWindow, safeStorage } = require('electron');
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path');
 const { createRequire } = require('node:module');
 const assert = require('node:assert/strict');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nami-basic-runtime-'));
+if (process.env.NAMI_TARGET_ARCH && process.arch !== process.env.NAMI_TARGET_ARCH) {
+  console.error(`Electron test runner is ${process.arch}, expected ${process.env.NAMI_TARGET_ARCH} for this package.`);
+  process.exit(1);
+}
+const { root, finish } = require('./run-runtime.cjs')('nami-basic-runtime-');
 const load = createRequire(path.join(process.env.NAMI_TEST_APP_ROOT || path.resolve(__dirname, '..'), 'package.json'));
 const note = path.join(root, 'note.md'); fs.writeFileSync(note, '# Fixture\n\nFirst paragraph.\n');
 const profile = path.join(root, 'profile'); fs.mkdirSync(profile);
@@ -13,6 +17,7 @@ const profiles = load('./src/main/browser-profiles'); profiles.detectChromiumPro
 safeStorage.isEncryptionAvailable = () => { throw Error('This fixture must not access Keychain'); };
 process.argv.push('--review', '--user-data', profile);
 app.getVersion = () => load('./package.json').version;
+load('./src/main/stt-local').warm = () => {};
 load('./src/main/main');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label) { for (let i = 0; i < 200; i++) { if (await fn()) return; await pause(50); } throw Error('Timed out: ' + label); }
@@ -21,12 +26,22 @@ app.whenReady().then(async () => {
   try {
     let win; await until(() => (win = BrowserWindow.getAllWindows()[0]) && !win.webContents.isLoading() && win.webContents.getURL().startsWith('file:'), 'app');
     const run = text => win.webContents.executeJavaScript(text);
-    await run('window.terminalFixture="";dainami.onTermData(e=>{if(e.id==="runtime-fixture")window.terminalFixture+=e.data;});true');
-    const created = await run(`dainami.termCreate(${JSON.stringify({ id: 'runtime-fixture', cwd: root, kind: 'harness', program: '/bin/sh', args: ['-s'], cols: 80, rows: 24 })})`);
+    const script = path.join(root, 'terminal.cjs');
+    fs.writeFileSync(script, `process.stdin.once('data', data => {
+      console.log('NAMI_' + data.toString().trim().toUpperCase() + '_OK');
+      process.exit(0);
+    });`);
+    const id = 'runtime-fixture';
+    await run(`window.terminalFixture = '';
+      dainami.onTermData(e => { if (e.id === 'runtime-fixture') window.terminalFixture += e.data; });
+      dainami.onTermExit(e => { if (e.id === 'runtime-fixture') window.terminalExit = e.code; });
+      true`);
+    const request = { id, cwd: root, kind: 'harness', program: process.env.npm_node_execpath || 'node', args: [script], cols: 80, rows: 24 };
+    const created = await run(`dainami.termCreate(${JSON.stringify(request)})`);
     assert.equal(created.ok, true);
-    await run(`dainami.termWrite(${JSON.stringify({ id: 'runtime-fixture', data: "printf 'NAMI_TERMINAL_OK\\n'\nexit\n" })})`);
-    await until(() => run('window.terminalFixture.includes("NAMI_TERMINAL_OK\\r\\n")'), 'actual terminal output');
-    console.log('PASS: packaged app bridge creates a real local PTY, accepts input and receives output.');
+    await run(`dainami.termWrite(${JSON.stringify({ id, data: 'terminal\r' })})`);
+    await until(() => run('window.terminalFixture.includes("NAMI_TERMINAL_OK") && window.terminalExit === 0'), 'terminal output and clean exit');
+    console.log('PASS: real PTY accepts input, returns computed output and exits.');
     win.webContents.send('open:file', { filePath: note, folder: root, adopt: false });
     await until(() => run('!!document.querySelector(".ed-tab[data-m=edit]")'), 'editor');
     await run('document.querySelector(".ed-tab[data-m=edit]").click()');
@@ -43,5 +58,9 @@ app.whenReady().then(async () => {
     assert.ok(fs.readFileSync(note, 'utf8').includes('First paragraph.'));
     console.log('PASS: real Markdown editor loads, Enter inserts a paragraph, typed content saves to the same file.');
   } catch (error) { console.error(error); process.exitCode = 1; }
-  finally { clearTimeout(timer); for (const win of BrowserWindow.getAllWindows()) win.destroy(); try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } finally { app.exit(process.exitCode || 0); } }
+  finally {
+    clearTimeout(timer);
+    try { for (const win of BrowserWindow.getAllWindows()) win.destroy(); }
+    finally { finish(app); }
+  }
 });

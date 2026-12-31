@@ -5,6 +5,8 @@ step for the UI — you edit a file and restart.
 
 ## Run it
 
+Use Node 22.22.2 or later on the 22.x line, or Node 24.15.0 or later on the 24.x line. The native build tool requires these patch levels.
+
 ```bash
 git clone https://github.com/mrdainami/nami.git
 cd nami
@@ -181,3 +183,19 @@ installed app must still be the old one, still working. If a corrupt download
 ever installs, nothing else about the updater matters.
 
 Put `package.json` back when you are done, and delete `/Applications/Nami-test.app`.
+
+## Runtime checks
+
+`npm test` includes syntax checks for the complete main, preload and renderer
+entry points. The Node tests run without a desktop. Electron fixtures under
+`tests/` need a graphical session and run separately. Some CJS files are
+helpers or workers, so running every CJS file as an independent test is unsafe.
+
+Run `npm run test:runtime` to open disposable Electron fixtures for terminal
+input and output, process exit, Markdown editing, native browser capture,
+failed launches and retry with a simulated terminal outage.
+Both platform workflows run this command with `NAMI_TEST_APP_ROOT` pointing
+to the packaged app.asar. On macOS each build uses the matching CPU and
+checks both the ZIP and DMG. Run `npm run dist` on each architecture separately.
+The full `tests/native-runtime.cjs` speech fixture and the specialized browser
+and document suites remain separate from these smoke checks.

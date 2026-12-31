@@ -2525,3 +2525,17 @@ body .modal.modal--settings .set-nav .rail-tab.active { color: var(--menu-sheet)
 
 /* Secondary help copy needs to remain readable at its compact size. */
 .shortcuts-intro, .shortcuts-note, .shortcut-row small, .term-link-hint span { color: color-mix(in srgb, var(--muted) 75%, var(--ink)); }
+
+/* Keep recovery inside the terminal's available area, including at large zoom. */
+.term-body .launch-error {
+  position: absolute; inset: 0; z-index: 5; overflow: auto;
+  display: flex; flex-direction: column; justify-content: flex-start;
+  padding: clamp(12px, 5%, 28px); gap: 16px;
+  background: var(--paper); color: var(--ink);
+  font: 14px/1.5 system-ui, sans-serif; letter-spacing: normal;
+}
+.launch-error strong { font-size: 17px; }
+.launch-error p { margin: 5px 0 0; max-width: 44ch; }
+.launch-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.launch-actions .btn { font: 500 13px/1.4 system-ui, sans-serif; white-space: normal; }
+.launch-actions .btn:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

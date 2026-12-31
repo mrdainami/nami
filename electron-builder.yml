@@ -42,9 +42,9 @@ files:
   # load its own. ${platform} is the machine doing the build (darwin, win32),
   # which is the platform being built: each one is built on its own OS, because
   # npm only installs the node-pty and sharp binaries for the machine it runs on.
-  - '!node_modules/onnxruntime-node/bin/napi-v3/!(${platform})/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v6/!(${platform})/**'
   # 34 MB: and of that platform's slices, keep only the arch being built.
-  - '!node_modules/onnxruntime-node/bin/napi-v3/${platform}/!(${arch})/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v6/${platform}/!(${arch})/**'
   #
   # These two lines stay HERE, not under `mac.files` / `win.files`, where they
   # read better and where the Windows branch first put them. electron-builder
@@ -112,13 +112,11 @@ mac:
     # What a person downloads. Carries the quarantine flag, gets judged by
     # Gatekeeper, and is what the website links to.
     - target: dmg
-      arch: [arm64, x64]
     # What the updater installs, and the only thing it can install: on macOS
     # electron-updater hands the swap to Squirrel.Mac, which unpacks a zip of
     # the .app. A release with only dmgs on it has nothing an update can use.
     # Nobody clicks this file; it exists for latest-mac.yml to point at.
     - target: zip
-      arch: [arm64, x64]
   # What Nami offers to open. Declaring a type only puts Nami in Finder's
   # "Open With" — it never takes a default; the person still picks one.
   #
@@ -172,7 +170,7 @@ win:
   # resolves DLLs on the real disk, and that is where app.asar.unpacked is.
   extraFiles:
     - from: build/vc-runtime/${arch}
-      to: resources/app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v3/win32/${arch}
+      to: resources/app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v6/win32/${arch}
       filter: ['*.dll']
   # No `fileAssociations` here, on purpose, though the Mac has them above.
   # electron-builder's NSIS template registers a type by writing the extension's

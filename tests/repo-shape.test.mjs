@@ -120,3 +120,13 @@ test('the installer still carries only src and package.json', () => {
   assert.deepEqual(includes.sort(), ['package.json', 'src/**/*'],
     `The installer would now also carry: ${includes.filter((e) => !['src/**/*', 'package.json'].includes(e)).join(', ')}`);
 });
+
+test('Electron entry points parse as complete scripts in their actual module modes', () => {
+  function check(source, mode) {
+    execFileSync(process.execPath, ['--check', '--input-type=' + mode], { input: source, stdio: 'pipe' });
+  }
+  assert.throws(() => check('const { name } = helpers; function name() {}', 'commonjs'), /already been declared/);
+  for (const file of ['main/main.js', 'main/preload.js', 'renderer/app.js']) {
+    check(fs.readFileSync(path.join(ROOT, 'src', file)), file.startsWith('renderer/') ? 'module' : 'commonjs');
+  }
+});

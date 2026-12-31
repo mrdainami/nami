@@ -18,7 +18,7 @@ const MACHINE = { x64: X64, arm64: ARM64 };
 function bundle(arch, change = () => {}) {
   const pe = makePe({ machine: MACHINE[arch] });
   const mods = 'resources/app.asar.unpacked/node_modules';
-  const ort = `${mods}/onnxruntime-node/bin/napi-v3/win32/${arch}`;
+  const ort = `${mods}/onnxruntime-node/bin/napi-v6/win32/${arch}`;
   const pty = `${mods}/@lydell/node-pty-win32-${arch}/prebuilds/win32-${arch}`;
   const sharp = `${mods}/@img/sharp-win32-${arch}/lib`;
   const repo = store.MODELS.find((m) => m.bundled).repo;
@@ -120,14 +120,14 @@ test('nothing from the Mac or Linux slices rides along, unpacked or inside the a
   const unpacked = problemsOf('arm64', (files, at) => {
     const macho = Buffer.alloc(64); macho.writeUInt32LE(0xfeedfacf, 0);
     files[`${at.mods}/@lydell/node-pty-darwin-arm64/prebuilds/darwin-arm64/pty.node`] = macho;
-    files[`${at.mods}/onnxruntime-node/bin/napi-v3/darwin/arm64/libonnxruntime.1.21.0.dylib`] = macho;
-    files[`${at.mods}/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime.so.1`] = Buffer.from('\x7fELF');
+    files[`${at.mods}/onnxruntime-node/bin/napi-v6/darwin/arm64/libonnxruntime.1.22.0.dylib`] = macho;
+    files[`${at.mods}/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime.so.1`] = Buffer.from('\x7fELF');
   });
   assert.ok(unpacked.some((p) => /pty\.node is not a Windows binary/.test(p)), unpacked.join(' | '));
   assert.ok(unpacked.some((p) => /\.dylib is a Mac or Linux library/.test(p)));
   assert.ok(unpacked.some((p) => /\.so\.1 is a Mac or Linux library/.test(p)));
   assert.ok(unpacked.some((p) => /never load: node_modules\/@lydell\/node-pty-darwin-arm64$/.test(p)));
-  assert.ok(unpacked.some((p) => /never load: onnxruntime-node\/bin\/napi-v3\/darwin\/arm64$/.test(p)));
+  assert.ok(unpacked.some((p) => /never load: onnxruntime-node\/bin\/napi-v6\/darwin\/arm64$/.test(p)));
 
   const inAsar = problemsOf('arm64', undefined, [
     'node_modules/@img/sharp-libvips-linuxmusl-x64/lib/libvips.so', 'node_modules\\@img\\sharp-darwin-arm64\\package.json',

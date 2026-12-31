@@ -215,7 +215,7 @@ test('clipToFile prefers the original recording over a rebuilt WAV', () => {
 // ---- an engine that will not load -------------------------------------------
 // What Windows really says on a PC without the C++ runtime, path and all.
 const dlopenWin = () => Object.assign(
-  new Error('The specified module could not be found.\r\n\\\\?\\C:\\Users\\cal\\AppData\\Local\\Programs\\Nami\\resources\\app.asar.unpacked\\node_modules\\onnxruntime-node\\bin\\napi-v3\\win32\\arm64\\onnxruntime_binding.node'),
+  new Error('The specified module could not be found.\r\n\\\\?\\C:\\Users\\cal\\AppData\\Local\\Programs\\Nami\\resources\\app.asar.unpacked\\node_modules\\onnxruntime-node\\bin\\napi-v6\\win32\\arm64\\onnxruntime_binding.node'),
   { code: 'ERR_DLOPEN_FAILED' });
 
 test('on Windows an engine that cannot load is explained in plain words, with no path', async () => {
@@ -235,7 +235,7 @@ test('on Windows an engine that cannot load is explained in plain words, with no
 });
 
 test('a load failure is recognised by its message alone, for a loader that sets no code', () => {
-  assert.equal(stt.engineError(new Error('Cannot find module ../bin/napi-v3/win32/x64/onnxruntime_binding.node'), 'win32').fault, true);
+  assert.equal(stt.engineError(new Error('Cannot find module ../bin/napi-v6/win32/x64/onnxruntime_binding.node'), 'win32').fault, true);
 });
 
 test('on Windows any other engine error keeps its own words', async () => {

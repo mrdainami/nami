@@ -21,6 +21,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
+import { checkMacBundle } from './check-bundle-mac.mjs';
 import { checkWinBundle, archOfUnpacked } from './check-bundle-win.mjs';
 
 const require = createRequire(import.meta.url);
@@ -38,6 +39,7 @@ const MUST_SHIP = [
 ];
 
 function bundles() {
+  if (process.env.NAMI_TEST_APP_ROOT) return [path.resolve(process.env.NAMI_TEST_APP_ROOT)];
   return [['release', 'Nami.app'], ['release-review', 'Nami Review.app']].flatMap(([directory, name]) => {
     const rel = path.join(ROOT, directory);
     if (!fs.existsSync(rel)) return [];
@@ -73,13 +75,14 @@ try { asar = require('@electron/asar'); } catch (_) {
 
 let bad = 0;
 for (const file of WIN ? [] : found) {
-  const arch = file.split(path.sep).slice(-5)[0];
+  const arch = process.env.NAMI_TARGET_ARCH || (file.split(path.sep).at(-5) === 'mac-arm64' ? 'arm64' : 'x64');
   console.log(`\n== ${arch}`);
   const frameworkInfo = path.join(path.dirname(file), '..', 'Frameworks', 'Electron Framework.framework', 'Versions', 'A', 'Resources', 'Info.plist');
   const engine = require('plist').parse(fs.readFileSync(frameworkInfo, 'utf8')).CFBundleVersion;
   if (engine !== lock.packages['node_modules/electron'].version) { console.error(`   FAIL  stale Electron framework: ${engine}`); bad++; }
   else console.log(`   ok    Electron framework ${engine}`);
-  checkAsar(file);
+  checkMacBundle({ file, arch, entries: checkAsar(file) });
+  console.log('   ok    Mac executable, terminal, images and voice for ' + arch);
 }
 
 for (const dir of WIN ? found : []) {

@@ -4,7 +4,7 @@ import { createBrowserOverlays } from './browser-overlays.mjs';
 import { baseName } from './paths.mjs';
 import { importCategories, importNote } from './browser-import-note.mjs';
 // Native page content; all chrome remains the same DOM tile as other files.
-export function createBrowserPane({ api, state, tiles, uid, esc, helpIcon, isFile, isSession, pin, focus, refresh, save,
+export function createBrowserPane({ api, state, tiles, uid, esc, helpIcon, isFile, pin, focus, refresh, save,
   show, dialog, close, closePanel, toast, selection, settings, dictation, insertAnnotation, sessions, panelIcon, tileMenu, showMenu, openOutside }) {
   let frame = 0, signature = '';
   const importJobs = new Map();
@@ -88,7 +88,7 @@ export function createBrowserPane({ api, state, tiles, uid, esc, helpIcon, isFil
     for (const p of state.panels) { const rec = tiles.get(p.id); if (rec) tabs(p, rec); }
     const empty = q('.pane-files .pane-empty');
     if (empty && !q('button', empty)) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = '+ Add'; b.onclick = () => newBrowser(state.split.sessionId); empty.appendChild(b); }
-    api.browserSync(state.panels.filter((p) => isSession(p) && !p.exited).map((p) => ({ id: p.id, title: p.title }))).catch(() => {});
+    api.browserSync(sessions().map((p) => ({ id: p.id, title: p.title }))).catch(() => {});
     schedule();
   }
   function mount(p, rec) {
