@@ -3,6 +3,16 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
+function withCleanup(run, cleanup) {
+  let failure;
+  try { run(); } catch (error) { failure = error; }
+  try { cleanup(); } catch (error) {
+    if (failure) throw new AggregateError([failure, error], 'Both the runtime fixture and cleanup failed');
+    throw error;
+  }
+  if (failure) throw failure;
+}
+
 if (require.main === module) {
   const electron = require('electron');
   for (const [file, ...args] of [
@@ -12,15 +22,14 @@ if (require.main === module) {
     ['terminal-recovery.cjs'],
     ['terminal-recovery.cjs', '--missing-native'],
   ]) {
+    console.log('Running', file, ...args);
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'nami-runtime-'));
-    try {
+    withCleanup(() => {
       execFileSync(electron, [path.join(__dirname, file), ...args], {
         env: { ...process.env, NAMI_FIXTURE_PARENT: parent },
         stdio: 'inherit', timeout: 120000, killSignal: 'SIGKILL',
       });
-    } finally {
-      fs.rmSync(parent, { recursive: true, force: true, maxRetries: 8 });
-    }
+    }, () => fs.rmSync(parent, { recursive: true, force: true, maxRetries: 8 }));
   }
 }
 
@@ -39,3 +48,4 @@ module.exports = function fixture(prefix) {
     }
   } };
 };
+module.exports.withCleanup = withCleanup;

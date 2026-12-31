@@ -176,15 +176,17 @@ const termSessions = new Map();   // id -> pty
 // Sessions Nami is ending on purpose — quit, window close, tile close. pty.kill()
 // sends SIGHUP, which surfaces as exit 129, and without this the tile cannot tell
 // "you closed me" from "I died". Recorded before the kill, read in onExit.
-const deliberateKills = new Set();
+const deliberateKills = new Map();
+const { stopTerminal } = require('./terminal-stop');
+let quitAfterTerminals = null;
 
 // Every intentional teardown goes through here, so the exit note stays honest.
 function killSession(id) {
   const p = termSessions.get(id);
   if (!p) return false;
-  deliberateKills.add(id);
-  try { p.kill(); } catch (_) {}
+  deliberateKills.set(id, p);
   termSessions.delete(id);
+  try { stopTerminal(p); } catch (_) { console.error('Could not stop the terminal.'); }
   return true;
 }
 
@@ -644,7 +646,7 @@ app.whenReady().then(() => {
   routeLaunch(LAUNCH);
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => {
+app.on('before-quit', event => {
   // The snapshot is debounced; quitting mid-debounce would lose the last move
   // or the folder a window switched to a moment ago.
   clearTimeout(winSnapTimer);
@@ -652,7 +654,18 @@ app.on('before-quit', () => {
   clearTimeout(saveTimer);
   saveWorkspace();
   for (const id of [...termSessions.keys()]) killSession(id);
+  // Let a pending Windows pipe connect and the driver finish its async
+  // cleanup. A broken driver must not hold quit open indefinitely.
+  if (process.platform === 'win32' && deliberateKills.size && quitAfterTerminals !== false) {
+    event.preventDefault();
+    quitAfterTerminals ??= setTimeout(resumeQuit, 8000);
+  }
 });
+function resumeQuit() {
+  clearTimeout(quitAfterTerminals);
+  quitAfterTerminals = false;
+  app.quit();
+}
 
 // Quit means quit. The window closes at once, but the process was observed
 // living another 30 to 140 seconds — native threads (the Whisper engine, pty
@@ -1528,7 +1541,7 @@ function sessionPolicy(launch) {
 ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, program, args, seed, cont, sid, acpSid, name, watchDone, oneShot, purpose, agentId }) => {
   const wc = e.sender;
   if (!pty) return { ok: false, reason: 'native' };
-  if (sessionOwners.has(id) || termSessions.has(id)) return { ok: false, reason: 'duplicate' };
+  if (sessionOwners.has(id) || termSessions.has(id) || deliberateKills.has(id)) return { ok: false, reason: 'duplicate' };
 
   // Reserve the id across the only await. Tile and window close both remove
   // the reservation, so a slow shell lookup cannot leave a hidden process.
@@ -1753,6 +1766,7 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
     // The note is built here rather than in the renderer because only main knows
     // whether this teardown was Nami's own doing.
     const deliberate = deliberateKills.delete(id);
+    if (quitAfterTerminals && !deliberateKills.size) setImmediate(resumeQuit);
     sendWc(wc, 'term:exit', { id, code: exitCode, signal, deliberate, note: exitNote({ code: exitCode, signal, deliberate }) });
   });
 
@@ -1760,7 +1774,7 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
   // claude-in-shell fallback). One branch, and it writes what it was given.
   // The seed is a separate thing on its own timer below; conflating the two
   // is what dropped claude's args.
-  if (afterStart) setTimeout(() => { try { p.write(afterStart + '\r'); } catch (_) {} }, 200);
+  if (afterStart) setTimeout(() => { if (termSessions.get(id) !== p) return; try { p.write(afterStart + '\r'); } catch (_) {} }, 200);
 
   // Native initial-message arguments handle most agents, including startup
   // questions. The remaining interactive CLIs receive one bracketed paste.
@@ -1850,6 +1864,7 @@ ipcMain.handle('session:watch-title', (e, { id, agent, cwd, sid }) => {
 });
 
 ipcMain.handle('term:status', (e, { id }) => {
+  if (deliberateKills.has(id)) return 'closing';
   if (!sessionOwners.has(id)) return 'missing';
   if (sessionOwners.get(id) !== e.sender.id) return 'unknown';
   return termSessions.has(id) ? 'live' : 'starting';

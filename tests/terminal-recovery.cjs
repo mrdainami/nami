@@ -11,13 +11,23 @@ const shots = process.env.NAMI_RECOVERY_SHOTS;
 const native = process.argv.includes('--missing-native');
 const sessionDir = path.join(cwd, 'session');
 fs.mkdirSync(sessionDir);
+// Report readiness without writing to the terminal. A silent child exposes
+// Windows drivers that defer shutdown until output arrives.
+const script = path.join(root, 'child.cjs');
+fs.writeFileSync(script, `
+  const fs = require('node:fs');
+  if (process.argv[2] === 'talk') console.log('ready');
+  fs.writeFileSync('child.pid', String(process.pid));
+  process.stdin.on('data', () => fs.writeFileSync('received', 'yes'));
+  setTimeout(() => process.exit(2), 45000).unref();
+`);
 const panel = { kind: 'harness', title: 'Terminal', cwd: sessionDir, program: process.env.npm_node_execpath || 'node',
-  args: ['-e', 'process.stdin.resume()'] };
+  args: [script, 'talk'] };
 const other = path.join(root, 'second');
 fs.mkdirSync(other);
 const restored = native
   ? { kind: 'run', oneShot: true, command: 'echo old-installer', cwd: other }
-  : { ...panel, cwd: other };
+  : { ...panel, cwd: other, args: [script] };
 fs.writeFileSync(path.join(profile, 'state.json'), JSON.stringify({
   currentFolder: cwd, windows: [{ folder: cwd }], panelsByFolder: { [cwd]: [panel], [other]: [restored] },
 }));
@@ -48,10 +58,24 @@ async function until(fn) {
   for (let i = 0; i < 150; ++i) { if (await fn()) return; await pause(60); }
   throw Error('Timed out waiting for ' + fn);
 }
+async function ready(dir) {
+  const file = path.join(dir, 'child.pid');
+  await until(() => fs.existsSync(file) && Number(fs.readFileSync(file, 'utf8')) > 0);
+  return Number(fs.readFileSync(file, 'utf8'));
+}
+async function gone(pid, dir) {
+  await until(() => {
+    try { process.kill(pid, 0); return false; }
+    catch (error) { if (error.code !== 'ESRCH') throw error; return true; }
+  });
+  // A Windows working-directory handle prevents renaming the folder.
+  fs.renameSync(dir, dir + '-closed');
+  fs.renameSync(dir + '-closed', dir);
+}
 load('./src/main/main');
 const timeout = setTimeout(() => app.exit(1), 90000);
 app.whenReady().then(async () => {
-  let win;
+  let win, quitting = false;
   try {
     await until(() => (win = BrowserWindow.getAllWindows()[0]) && !win.webContents.isLoading() && win.webContents.getURL().startsWith('file:'));
     const wc = win.webContents;
@@ -121,12 +145,34 @@ app.whenReady().then(async () => {
     }
     const [original] = await run(`dainami.loadPanels(${JSON.stringify(cwd)})`);
     for (const key of ['kind', 'cwd', 'program', 'args']) assert.deepEqual(original[key], panel[key]);
+    const firstPid = !native && await ready(sessionDir);
+    const secondPid = !native && await ready(other);
     second.destroy();
     await until(async () => (await run(status(secondId))) === 'missing');
     assert.equal(await run(firstStatus), native ? 'missing' : 'live');
+    if (!native) {
+      await gone(secondPid, other);
+      await run(`dainami.termWrite({id:${tileId},data:'check\\r'})`);
+      await until(() => fs.existsSync(path.join(sessionDir, 'received')));
+    }
     console.log('PASS: ' + (native ? 'saved installer restores as a plain terminal.' : 'closing another project leaves this terminal live.'));
     await run('document.querySelector(".t-close").click()');
     await until(() => run('!document.querySelector(".tile")'));
+    if (!native) {
+      await until(async () => (await run(firstStatus)) === 'missing');
+      await gone(firstPid, sessionDir);
+      for (const mode of ['immediate', 'silent', 'silent-again']) {
+        const dir = path.join(root, mode);
+        fs.mkdirSync(dir);
+        const request = { ...panel, args: [script], id: mode, cwd: dir };
+        assert.equal((await run(`dainami.termCreate(${JSON.stringify(request)})`)).ok, true);
+        if (mode !== 'immediate') await ready(dir);
+        await run(`dainami.termKill({id:${JSON.stringify(mode)}})`);
+        await until(async () => (await run(status(mode))) === 'missing');
+        if (fs.existsSync(path.join(dir, 'child.pid'))) await gone(await ready(dir), dir);
+        console.log('PASS: terminal shutdown', mode);
+      }
+    }
     if (native && process.platform === 'darwin') {
       await run('document.querySelector("#btn-new").click()');
       await until(() => run('!!document.querySelector(".add-card")'));
@@ -145,8 +191,24 @@ app.whenReady().then(async () => {
     assert.deepEqual(saved.envKeys, JSON.parse(prefs).envKeys);
     assert.equal(saved.theme, 'glass');
     console.log('PASS: failed tile, live count, safe diagnostics, ' + (native ? 'missing native guidance' : 'keyboard retry') + ' and close.');
+    if (!native && process.platform === 'win32') {
+      const dir = path.join(root, 'quit');
+      fs.mkdirSync(dir);
+      const request = { ...panel, args: [script], id: 'quit', cwd: dir };
+      assert.equal((await run(`dainami.termCreate(${JSON.stringify(request)})`)).ok, true);
+      const pid = await ready(dir);
+      app.once('will-quit', event => {
+        try {
+          assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+          console.log('PASS: silent child exited before Windows quit.');
+        } catch (err) { console.error(err); event.preventDefault(); app.exit(1); }
+      });
+      quitting = true;
+      app.quit();
+    }
   } catch (e) { console.error(e); process.exitCode = 1; }
   finally {
+    if (quitting) return;
     clearTimeout(timeout);
     try { for (const window of BrowserWindow.getAllWindows()) window.destroy(); }
     finally { finish(app); }
