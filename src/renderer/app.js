@@ -196,8 +196,12 @@ function setView(name, persistIt = true) {
   const view = name === 'split' ? 'split' : 'desk';
   const was = S.view;
   S.view = view;
-  if (persistIt && !S.demo && !S.review) { try { localStorage.setItem(VIEW_KEY, view); } catch (_) {} }
-  if (persistIt && !S.demo && !S.review && api.viewSet) api.viewSet(view);
+  if (persistIt && !S.demo && !S.review && api.viewSet) {
+    api.viewSet(view).then(result => {
+      if (!result?.ok) throw Error();
+      if (S.view === view) { try { localStorage.setItem(VIEW_KEY, view); } catch (_) {} }
+    }).catch(() => toast('Layout changed, but could not be saved for next launch.'));
+  }
   if (view === 'split' && was !== 'split') S.split = splitAfter({ ...S.split, panels: S.panels }, { type: 'enter', activeId: S.activeId });
   if (view !== 'split') S.expandedId = null;
   applyViewAttrs();
@@ -405,6 +409,7 @@ function dropPathOnPanel(p, path, isDir) {
   buildShell();
   const b = await api.boot();
   S.winId = b.winId || 0;
+  if (b.workspaceReadOnly) toast('Workspace changes won’t be saved. Repair state.json and reopen Nami.', 10000);
   // Before anything draws a path: on Windows `~` is this folder, and no path
   // can say where it is (home-path.mjs).
   setHome(b.home);
@@ -6344,7 +6349,12 @@ function wireKeysPane(modal) {
       else if (act === 'cancel') { o.editKey = null; renderOverlay(); }
       else if (act === 'show') { const r = await api.keysReveal(name); o.reveal = { name, value: r.value }; renderOverlay(); }
       else if (act === 'hide') { o.reveal = null; renderOverlay(); }
-      else if (act === 'remove') { o.reveal = null; await api.keysDelete(name); toast(`${name} removed.`); refreshKeys(); refreshSttInfo(); }
+      else if (act === 'remove') {
+        const result = await api.keysDelete(name);
+        if (!result?.ok) { toast(result?.error || 'Could not remove this key.'); return; }
+        o.reveal = null;
+        toast(`${name} removed.`); refreshKeys(); refreshSttInfo();
+      }
     };
   });
   const editInput = q('#key-edit-val', modal);
@@ -6953,7 +6963,7 @@ function applyProject(info) {
 
 // ---- toast -----------------------------------------------------------------
 let toastTimer = null;
-function toast(msg) { els.toastRoot.innerHTML = `<div class="toast"><span class="dot"></span><span class="msg">${esc(msg)}</span></div>`; clearTimeout(toastTimer); toastTimer = setTimeout(() => { els.toastRoot.innerHTML = ''; }, 2200); }
+function toast(msg, duration = 2200) { els.toastRoot.innerHTML = `<div class="toast"><span class="dot"></span><span class="msg">${esc(msg)}</span></div>`; clearTimeout(toastTimer); toastTimer = setTimeout(() => { els.toastRoot.innerHTML = ''; }, duration); }
 
 // ===========================================================================
 //  Update bar

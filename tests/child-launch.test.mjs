@@ -35,7 +35,7 @@ async function spawnBoundary(request, config = settings, overrides = {}) {
     agentForCommand: () => null, sessionExists: () => true, resumeCommand: () => null,
     oneShotArgs: () => ['-c', 'dummy-install'],
     // Module state the exit path touches; the throwing pty above never gets there.
-    termSessions: new Map(), sessionOwners: new Map(), titleWatch: new Map(), deliberateKills: new Set(),
+    termSessions: new Map(), sessionOwners: new Map(), titleWatch: new Map(), deliberateKills: new Map(), quitAfterTerminals: null,
     exitNote: require('../src/main/exit-note').exitNote, feedRunDone: () => null, feedOscTitle: () => null,
     watchTitle() {}, startDiscovery: () => null, refreshUserPath() {},
     // Anything the handler defers (typing afterStart) runs at once, so a test

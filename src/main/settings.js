@@ -5,38 +5,49 @@
 // never leave a half-written file behind if we die mid-save.
 // The path is passed in rather than imported from electron so tests can load this.
 const fs = require('fs');
-const path = require('path');
 const { writePrivateConfig } = require('./private-config');
 
 const fsIo = {
   read: (f) => fs.readFileSync(f, 'utf8'),
-  exists: (f) => fs.existsSync(f),
+  exists: (f) => !!fs.lstatSync(f, { throwIfNoEntry: false }),
   write: writePrivateConfig,
 };
 
-function readSettings({ file, io = fsIo }) {
+// Only an absent file means a fresh profile. A failed read (including a
+// dangling link) must never authorize replacement with default settings.
+function readProfileObject(file, io = fsIo) {
   if (!io.exists(file)) return {};
-  try {
-    const doc = JSON.parse(io.read(file));
-    return doc && typeof doc === 'object' && !Array.isArray(doc) ? doc : {};
-  } catch (_) {
-    // A corrupt file must not brick the app; it gets replaced on the next write.
-    return {};
-  }
+  const doc = JSON.parse(io.read(file));
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw Error('Invalid profile');
+  return doc;
 }
 
-// Shallow-merges `patch` over what is on disk. A key set to `null` is deleted —
-// that is how the UI clears an API key without having to know the whole document.
+function readSettings({ file, io = fsIo }) {
+  try { return readProfileObject(file, io); }
+  catch (_) { return {}; }
+}
+
+// Keep the read and the edit synchronous. A callback derives nested changes
+// from this same read, so an earlier failed lookup cannot erase sibling keys.
 function writeSettings({ file, patch, io = fsIo }) {
+  let doc;
   try {
-    const doc = readSettings({ file, io });
-    for (const [k, v] of Object.entries(patch || {})) {
+    doc = readProfileObject(file, io);
+    if ('envKeys' in doc && (!doc.envKeys || typeof doc.envKeys !== 'object' || Array.isArray(doc.envKeys))) {
+      throw Error('Invalid key list');
+    }
+  } catch (_) {
+    return { ok: false, error: 'Settings could not be read. Check settings.json and try again.' };
+  }
+  try {
+    const changes = typeof patch === 'function' ? patch(doc) : patch;
+    for (const [k, v] of Object.entries(changes || {})) {
       if (v === null) delete doc[k]; else doc[k] = v;
     }
     io.write(file, JSON.stringify(doc, null, 2) + '\n');
-    return { ok: true, settings: doc };
-  } catch (e) {
-    return { ok: false, error: e.message };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.code === 'ENOSPC' ? 'Settings not saved (disk full).' : 'Could not save settings.' };
   }
 }
 
@@ -58,4 +69,4 @@ const VIEWS = ['desk', 'split'];
 function normalizeView(name) { return VIEWS.includes(name) ? name : 'desk'; }
 function themeBackground(name) { return THEME_BG[normalizeTheme(name)]; }
 
-module.exports = { readSettings, writeSettings, fsIo, normalizeTheme, themeBackground, THEMES, DEFAULT_THEME, normalizeView, VIEWS };
+module.exports = { readProfileObject, readSettings, writeSettings, fsIo, normalizeTheme, themeBackground, THEMES, DEFAULT_THEME, normalizeView, VIEWS };

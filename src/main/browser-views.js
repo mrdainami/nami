@@ -505,7 +505,8 @@ function wireBrowserViews(ipcMain, { readSettings, writeSettings }) {
       output.profile = profiles.configure(profileId, args);
     } else if (action === 'new-tab') {
       const mode = args.value === 'dark' || args.value === 'light' ? args.value : 'system';
-      writeSettings({ browserNewTab: mode });
+      const result = writeSettings({ browserNewTab: mode });
+      if (!result.ok) throw new Error(result.error);
       syncNativeTheme(readSettings());
       applyBlankAppearance(mode);
       output.newTab = mode;

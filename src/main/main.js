@@ -176,25 +176,40 @@ const termSessions = new Map();   // id -> pty
 // Sessions Nami is ending on purpose — quit, window close, tile close. pty.kill()
 // sends SIGHUP, which surfaces as exit 129, and without this the tile cannot tell
 // "you closed me" from "I died". Recorded before the kill, read in onExit.
-const deliberateKills = new Set();
+const deliberateKills = new Map();
+const { stopTerminal } = require('./terminal-stop');
+let quitAfterTerminals = null;
 
 // Every intentional teardown goes through here, so the exit note stays honest.
 function killSession(id) {
   const p = termSessions.get(id);
   if (!p) return false;
-  deliberateKills.add(id);
-  try { p.kill(); } catch (_) {}
+  deliberateKills.set(id, p);
   termSessions.delete(id);
+  try { stopTerminal(p); } catch (_) { console.error('Could not stop the terminal.'); }
   return true;
 }
 
 // ---- state (restart-proof) -------------------------------------------------
 function stateFile() { return path.join(app.getPath('userData'), 'state.json'); }
 let state = { recentFolders: [], currentFolder: null, panels: [], panelsByFolder: {}, windows: [] };
+let workspaceReadOnly = false;
 function loadState() {
-  try { state = Object.assign(state, JSON.parse(fs.readFileSync(stateFile(), 'utf8'))); } catch (_) {}
-  if (!state.panelsByFolder || typeof state.panelsByFolder !== 'object') state.panelsByFolder = {};
-  if (!Array.isArray(state.windows)) state.windows = [];
+  try {
+    const saved = settingsStore.readProfileObject(stateFile());
+    const layouts = saved.panelsByFolder;
+    if (('panelsByFolder' in saved && (!layouts || typeof layouts !== 'object' || Array.isArray(layouts)
+        || !Object.values(layouts).every(Array.isArray)))
+        || ['windows', 'recentFolders', 'panels'].some(k => k in saved && !Array.isArray(saved[k]))
+        || saved.windows?.some(w => !w || typeof w !== 'object' || Array.isArray(w))) {
+      throw Error('Invalid workspace');
+    }
+    state = { ...state, ...saved };
+  } catch (_) {
+    // A later timer or quit must not overwrite a desk we never loaded.
+    workspaceReadOnly = true;
+    return;
+  }
   // pre-multi-window states kept a single desk in `panels`
   if (Array.isArray(state.panels) && state.panels.length && state.currentFolder && !state.panelsByFolder[state.currentFolder]) {
     state.panelsByFolder[state.currentFolder] = state.panels;
@@ -209,13 +224,15 @@ let saveTimer = null;
 function persist(partial) {
   if (partial) state = Object.assign(state, partial);
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
-      fs.writeFileSync(stateFile() + '.tmp', JSON.stringify(state, null, 2));
-      fs.renameSync(stateFile() + '.tmp', stateFile());
-    } catch (_) {}
-  }, 250);
+  if (!workspaceReadOnly) saveTimer = setTimeout(saveWorkspace, 250);
+}
+function saveWorkspace() {
+  if (workspaceReadOnly) return;
+  try {
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
+    fs.writeFileSync(stateFile() + '.tmp', JSON.stringify(state, null, 2));
+    fs.renameSync(stateFile() + '.tmp', stateFile());
+  } catch (_) {}
 }
 
 // ---- settings (how the app behaves: theme, model, transcription) ------------
@@ -629,19 +646,26 @@ app.whenReady().then(() => {
   routeLaunch(LAUNCH);
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => {
+app.on('before-quit', event => {
   // The snapshot is debounced; quitting mid-debounce would lose the last move
   // or the folder a window switched to a moment ago.
   clearTimeout(winSnapTimer);
   state.windows = rememberedWindows({ open: openWindowRecords(), lastClosed: lastClosedWindow });
   clearTimeout(saveTimer);
-  try {
-    fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
-    fs.writeFileSync(stateFile() + '.tmp', JSON.stringify(state, null, 2));
-    fs.renameSync(stateFile() + '.tmp', stateFile());
-  } catch (_) {}
+  saveWorkspace();
   for (const id of [...termSessions.keys()]) killSession(id);
+  // Let a pending Windows pipe connect and the driver finish its async
+  // cleanup. A broken driver must not hold quit open indefinitely.
+  if (process.platform === 'win32' && deliberateKills.size && quitAfterTerminals !== false) {
+    event.preventDefault();
+    quitAfterTerminals ??= setTimeout(resumeQuit, 8000);
+  }
 });
+function resumeQuit() {
+  clearTimeout(quitAfterTerminals);
+  quitAfterTerminals = false;
+  app.quit();
+}
 
 // Quit means quit. The window closes at once, but the process was observed
 // living another 30 to 140 seconds — native threads (the Whisper engine, pty
@@ -707,6 +731,7 @@ ipcMain.handle('boot', (e) => {
   bootSeq += 1;
   return {
     winId: bootSeq,
+    workspaceReadOnly,
     // Where `~` is. The renderer used to read it off the front of a path, which
     // works for /Users/you and says nothing about a project on D:\.
     home: os.homedir(),
@@ -746,7 +771,7 @@ ipcMain.handle('boot', (e) => {
 ipcMain.handle('panels:save', (_e, { panels, folder }) => {
   state.panelsByFolder[folderKey(folder)] = Array.isArray(panels) ? panels.slice(0, 12) : [];
   persist();
-  return { ok: true };
+  return { ok: !workspaceReadOnly };
 });
 // A folder switch inside a live window needs the incoming folder's desk without
 // a restart — same snapshot boot would have handed it.
@@ -1127,15 +1152,13 @@ ipcMain.handle('settings:reveal', () => { try { shell.showItemInFolder(settingsF
 ipcMain.handle('keys:set', (_e, { name, value }) => {
   if (!KEY_NAME_RE.test(String(name || ''))) return { ok: false, error: 'The name has to look like AN_ENV_VAR.' };
   if (!value || !String(value).trim()) return { ok: false, error: 'Paste the secret first.' };
-  const next = Object.assign({}, storedEnvKeys(), { [name]: String(value).trim() });
-  const res = writeSettings({ envKeys: next });
-  return res.ok ? { ok: true } : res;
+  return writeSettings(doc => ({ envKeys: { ...doc.envKeys, [name]: String(value).trim() } }));
 });
-ipcMain.handle('keys:delete', (_e, { name }) => {
-  const next = Object.assign({}, storedEnvKeys()); delete next[name];
-  const res = writeSettings({ envKeys: next });
-  return res.ok ? { ok: true } : res;
-});
+ipcMain.handle('keys:delete', (_e, { name }) => writeSettings(doc => {
+  const next = { ...doc.envKeys };
+  delete next[name];
+  return { envKeys: next };
+}));
 ipcMain.handle('keys:reveal', (_e, { name }) => ({ value: storedEnvKeys()[name] || '' }));
 ipcMain.handle('settings:set', (_e, patch) => {
   const clean = {};
@@ -1518,7 +1541,7 @@ function sessionPolicy(launch) {
 ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, program, args, seed, cont, sid, acpSid, name, watchDone, oneShot, purpose, agentId }) => {
   const wc = e.sender;
   if (!pty) return { ok: false, reason: 'native' };
-  if (sessionOwners.has(id) || termSessions.has(id)) return { ok: false, reason: 'duplicate' };
+  if (sessionOwners.has(id) || termSessions.has(id) || deliberateKills.has(id)) return { ok: false, reason: 'duplicate' };
 
   // Reserve the id across the only await. Tile and window close both remove
   // the reservation, so a slow shell lookup cannot leave a hidden process.
@@ -1743,6 +1766,7 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
     // The note is built here rather than in the renderer because only main knows
     // whether this teardown was Nami's own doing.
     const deliberate = deliberateKills.delete(id);
+    if (quitAfterTerminals && !deliberateKills.size) setImmediate(resumeQuit);
     sendWc(wc, 'term:exit', { id, code: exitCode, signal, deliberate, note: exitNote({ code: exitCode, signal, deliberate }) });
   });
 
@@ -1750,7 +1774,7 @@ ipcMain.handle('term:create', async (e, { id, cwd, cols, rows, kind, command, pr
   // claude-in-shell fallback). One branch, and it writes what it was given.
   // The seed is a separate thing on its own timer below; conflating the two
   // is what dropped claude's args.
-  if (afterStart) setTimeout(() => { try { p.write(afterStart + '\r'); } catch (_) {} }, 200);
+  if (afterStart) setTimeout(() => { if (termSessions.get(id) !== p) return; try { p.write(afterStart + '\r'); } catch (_) {} }, 200);
 
   // Native initial-message arguments handle most agents, including startup
   // questions. The remaining interactive CLIs receive one bracketed paste.
@@ -1840,6 +1864,7 @@ ipcMain.handle('session:watch-title', (e, { id, agent, cwd, sid }) => {
 });
 
 ipcMain.handle('term:status', (e, { id }) => {
+  if (deliberateKills.has(id)) return 'closing';
   if (!sessionOwners.has(id)) return 'missing';
   if (sessionOwners.get(id) !== e.sender.id) return 'unknown';
   return termSessions.has(id) ? 'live' : 'starting';
